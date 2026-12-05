@@ -85,7 +85,32 @@ export default function XboxGuidePage() {
           <h1 className="text-2xl font-bold text-[var(--xbox-accent)]">Xbox OAuth Setup Guide</h1>
         </div>
         <p className="text-gray-400 text-sm">
-          Follow these steps to create an Azure app registration and configure Xbox sign-in for cpak.
+          Follow these steps to create an Entra app registration and configure Xbox sign-in for cpak.
+        </p>
+      </div>
+
+      <div className="bg-gray-900 border border-[var(--xbox-accent)]/40 rounded-lg p-5 mb-8">
+        <h2 className="text-lg font-semibold text-[var(--xbox-accent)] mb-2">Option A — Device-code sign-in (recommended)</h2>
+        <p className="text-sm text-gray-300 mb-3">
+          Device-code sign-in works on any self-hosted hostname and does not need a client secret or redirect URI.
+          cpak shows a short code; you enter it at Microsoft&apos;s official device-login page.
+        </p>
+        <ol className="list-decimal list-inside text-sm text-gray-300 space-y-1.5">
+          <li>In <a href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer" className="text-[var(--xbox-accent)] hover:underline">entra.microsoft.com</a>, create an app registration.</li>
+          <li>Under <strong className="text-white">Supported account types</strong>, choose an option that includes <strong className="text-white">personal Microsoft accounts</strong>.</li>
+          <li>Open <strong className="text-white">Authentication</strong> and enable <strong className="text-white">Allow public client flows</strong>.</li>
+          <li>Do <strong className="text-white">not</strong> create a client secret or redirect URI for this mode.</li>
+          <li>Copy the <strong className="text-white">Application (client) ID</strong> and paste it into cpak&apos;s Settings → Xbox OAuth Settings.</li>
+        </ol>
+        <p className="text-xs text-gray-400 mt-3">
+          The Setup page automatically uses device-code sign-in when a Client ID is present but no secret/redirect URI is configured.
+        </p>
+      </div>
+
+      <div className="mb-4">
+        <h2 className="text-lg font-semibold text-white">Option B — Redirect URI flow</h2>
+        <p className="text-sm text-gray-400">
+          Use the steps below if you want to configure a confidential app with a client secret and redirect URI.
         </p>
       </div>
 

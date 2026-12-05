@@ -971,9 +971,9 @@ export default function SettingsPage() {
             Setup Guide
           </a>
         </div>
-        <p className="text-sm text-gray-400 mb-4">
-          Configure your Azure app registration credentials to enable Xbox sign-in.
-          You will need a free Azure account and an app registered at{' '}
+        <p className="text-sm text-gray-400 mb-3">
+          Configure your Entra app registration to enable Xbox sign-in. You need a free Azure account and an app
+          registered at{' '}
           <a
             href="https://entra.microsoft.com"
             target="_blank"
@@ -984,6 +984,17 @@ export default function SettingsPage() {
           </a>
           . See the <a href="/xbox-guide" className="text-[var(--xbox-accent)] hover:underline">Setup Guide</a> for step-by-step instructions.
         </p>
+
+        <div className="bg-gray-800/70 border border-gray-700 rounded p-3 mb-4 text-xs text-gray-400 space-y-1">
+          <p>
+            <strong className="text-gray-200">Device-code sign-in:</strong> only the Client ID is required. Enable
+            <strong> Allow public client flows</strong> in the app registration. No secret or redirect URI is needed.
+          </p>
+          <p>
+            <strong className="text-gray-200">Redirect flow:</strong> fill in the Client Secret and Redirect URI.
+            The setup page automatically prefers the redirect flow when both are configured.
+          </p>
+        </div>
 
         <div className="space-y-4">
           {/* Client ID */}
@@ -1044,7 +1055,7 @@ export default function SettingsPage() {
               </div>
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Stored encrypted. Leave blank to keep existing secret.
+              Optional for device-code sign-in. Required for the redirect flow. Stored encrypted; leave blank to keep the existing secret.
             </p>
           </div>
 
@@ -1061,8 +1072,8 @@ export default function SettingsPage() {
               className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:border-[var(--xbox-accent)]"
             />
             <p className="text-xs text-gray-500 mt-1">
-              Must match the redirect URI registered in your Azure app.
-              For local use: <code className="bg-gray-800 px-1 rounded">http://localhost:8000/api/auth/xbox/callback</code>
+              Only needed for the redirect flow. It must exactly match the redirect URI registered in your Entra app.
+              Device-code sign-in does not use a redirect URI.
             </p>
           </div>
 

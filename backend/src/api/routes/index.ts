@@ -9,7 +9,7 @@ import { syncRunsRoutes } from './syncRuns.js';
 import { getAllSettings, getSetting, updateSetting, deleteSetting } from './settings.js';
 import { exportData, importData } from './exportImport.js';
 import { startBackup, getBackupProgress, downloadBackup, startRestore, getRestoreProgress, getRestoreJobs, getStatus, cancelBackup, cancelRestore } from './backup.js';
-import { xboxAuthRoutes, playstationAuthRoutes } from './auth.js';
+import { steamAuthRoutes, xboxAuthRoutes, playstationAuthRoutes } from './auth.js';
 import { importTrophyBackup } from './trophyBackup.js';
 
 export async function registerRoutes(fastify: FastifyInstance) {
@@ -69,6 +69,9 @@ export async function registerRoutes(fastify: FastifyInstance) {
 
   // Icons API
   await registerIconRoutes(fastify);
+
+  // Steam OpenID auth
+  await fastify.register(steamAuthRoutes, { prefix: '/auth/steam' });
 
   // Xbox Auth API (OAuth flow)
   await fastify.register(xboxAuthRoutes, { prefix: '/auth/xbox' });

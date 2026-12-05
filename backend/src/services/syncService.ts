@@ -783,8 +783,8 @@ class SyncService {
     const clientId = await configService.getSetting('xbox_client_id');
     const clientSecret = await configService.getSetting('xbox_client_secret');
 
-    if (!clientId || !clientSecret) {
-      throw new Error('Xbox Client ID and Secret not configured. Please add them in Settings → Xbox.');
+    if (!clientId) {
+      throw new Error('Xbox Client ID not configured. Please add it in Settings → Xbox.');
     }
 
     const credentials = profile.getDecryptedCredentials();
@@ -799,7 +799,7 @@ class SyncService {
     const tokenBundle = await adapter.refreshXboxTokens(
       credentials.refreshToken,
       clientId,
-      clientSecret,
+      clientSecret || undefined,
     );
 
     // Persist refreshed token — use .save() to trigger the pre-save encryption hook

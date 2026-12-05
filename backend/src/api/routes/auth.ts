@@ -1,11 +1,14 @@
+import crypto from 'crypto';
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { Profile } from '../../models/profile.js';
-import { createXboxAdapter } from '../../services/adapters/xbox.js';
+import { createXboxAdapter, XboxTokenBundle } from '../../services/adapters/xbox.js';
 import { createPlayStationAdapter } from '../../services/adapters/playstation.js';
 import { configService } from '../../services/configService.js';
 import { syncService } from '../../services/syncService.js';
 import { logger } from '../../utils/logger.js';
+import { buildSteamLoginUrl, validateSteamAssertion, SteamAssertionQuery } from '../../services/steamOpenId.js';
+import { requestDeviceCode, pollDeviceCode } from '../../services/xboxDeviceCode.js';
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -18,6 +21,9 @@ const refreshBodySchema = z.object({
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+const STATE_TTL_MS = 10 * 60 * 1000;
+const steamStates = new Map<string, { redirectTo: string; expiresAt: number }>();
 
 /**
  * Build the state parameter: base64-encoded JSON with CSRF token + redirectTo.
@@ -36,7 +42,7 @@ function parseState(state: string): { redirectTo: string; csrf: string } {
     const decoded = Buffer.from(state, 'base64').toString('utf-8');
     const parsed = JSON.parse(decoded);
     return {
-      redirectTo: parsed.redirectTo || '/setup',
+      redirectTo: safeRedirectTo(parsed.redirectTo, '/setup'),
       csrf: parsed.csrf || '',
     };
   } catch {
@@ -44,8 +50,39 @@ function parseState(state: string): { redirectTo: string; csrf: string } {
   }
 }
 
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function getRequestOrigin(req: FastifyRequest): string {
+  const forwardedProto = firstHeader(req.headers['x-forwarded-proto']);
+  const proto = forwardedProto?.split(',')[0]?.trim() || req.protocol || 'http';
+  const forwardedHost = firstHeader(req.headers['x-forwarded-host']);
+  const host = forwardedHost?.split(',')[0]?.trim() || req.headers.host;
+
+  if (!host) {
+    throw new Error('Unable to determine request host');
+  }
+
+  return `${proto}://${host}`;
+}
+
+function safeRedirectTo(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+    ? value
+    : fallback;
+}
+
+function appendQuery(path: string, params: Record<string, string>): string {
+  const query = Object.entries(params)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  const separator = path.includes('?') ? '&' : '?';
+  return `${path}${separator}${query}`;
+}
+
 /**
- * Fetch required Xbox OAuth settings from the database.
+ * Fetch required Xbox OAuth settings for the authorization-code flow.
  * Returns null if any required setting is missing.
  */
 async function getXboxOAuthSettings(): Promise<{
@@ -66,6 +103,172 @@ async function getXboxOAuthSettings(): Promise<{
   return { clientId, clientSecret, redirectUri };
 }
 
+async function getXboxRefreshSettings(): Promise<{
+  clientId: string;
+  clientSecret?: string;
+  redirectUri?: string;
+} | null> {
+  const [clientId, clientSecret, redirectUri] = await Promise.all([
+    configService.getSetting('xbox_client_id'),
+    configService.getSetting('xbox_client_secret'),
+    configService.getSetting('xbox_redirect_uri'),
+  ]);
+
+  if (!clientId) {
+    return null;
+  }
+
+  return {
+    clientId,
+    clientSecret: clientSecret || undefined,
+    redirectUri: redirectUri || undefined,
+  };
+}
+
+function getXboxReauthUrl(settings: {
+  clientId?: string;
+  clientSecret?: string;
+  redirectUri?: string;
+} | null): string | null {
+  if (!settings?.clientId || !settings.clientSecret || !settings.redirectUri) {
+    return null;
+  }
+  return createXboxAdapter().getAuthorizeUrl(settings.clientId, settings.redirectUri);
+}
+
+/**
+ * Create or update the local Xbox profile from a completed token bundle.
+ * Used by both the authorization-code callback and the device-code poller.
+ */
+async function upsertXboxProfile(tokenBundle: XboxTokenBundle): Promise<{ profileId: string }> {
+  const adapter = createXboxAdapter();
+  const xboxProfile = await adapter.getXboxProfile(
+    tokenBundle.xuid,
+    tokenBundle.xstsToken,
+    tokenBundle.userHash,
+  );
+
+  const credentials = {
+    refreshToken: tokenBundle.refreshToken || undefined,
+    accessToken: tokenBundle.xstsToken, // Store XSTS token as accessToken
+    tokenType: 'xbox',
+    expiresAt: tokenBundle.expiresAt,
+    scopes: ['XboxLive.signin', 'XboxLive.offline_access'],
+  };
+
+  let profile = await Profile.findOne({ platform: 'xbox', profileId: xboxProfile.xuid });
+  let isNewProfile = false;
+
+  if (profile) {
+    profile.displayName = xboxProfile.gamertag;
+    profile.credentials = { ...profile.credentials, ...credentials };
+    profile.markModified('credentials');
+    await profile.save();
+    logger.info({ profileId: xboxProfile.xuid, gamertag: xboxProfile.gamertag }, 'Updated existing Xbox profile');
+  } else {
+    profile = new Profile({
+      platform: 'xbox',
+      profileId: xboxProfile.xuid,
+      displayName: xboxProfile.gamertag,
+      credentials,
+    });
+    await profile.save();
+    isNewProfile = true;
+    logger.info({ profileId: xboxProfile.xuid, gamertag: xboxProfile.gamertag }, 'Created new Xbox profile');
+  }
+
+  if (isNewProfile) {
+    syncService.syncProfile(profile).catch((err) => {
+      logger.warn({ err, profileId: xboxProfile.xuid }, 'Auto-sync after new Xbox profile add failed');
+    });
+  }
+
+  return { profileId: String(profile._id) };
+}
+
+// ---------------------------------------------------------------------------
+// Steam OpenID Authentication Routes
+// Registered at /api/auth/steam/ by routes/index.ts
+// ---------------------------------------------------------------------------
+
+export async function steamAuthRoutes(fastify: FastifyInstance) {
+  /**
+   * GET /api/auth/steam/start
+   * Returns a Steam OpenID login URL. This only authenticates the user and
+   * returns their SteamID64; a Steam Web API key is still required for sync.
+   */
+  fastify.get('/start', async (
+    req: FastifyRequest<{ Querystring: { redirectTo?: string } }>,
+    reply: FastifyReply,
+  ) => {
+    const redirectTo = safeRedirectTo(req.query.redirectTo, '/setup?platform=steam');
+    const origin = getRequestOrigin(req);
+    const callbackUrl = new URL('/api/auth/steam/callback', origin).toString();
+    const state = crypto.randomBytes(24).toString('hex');
+
+    const now = Date.now();
+    for (const [key, value] of steamStates) {
+      if (value.expiresAt <= now) steamStates.delete(key);
+    }
+    steamStates.set(state, { redirectTo, expiresAt: now + STATE_TTL_MS });
+
+    const returnTo = `${callbackUrl}?state=${encodeURIComponent(state)}`;
+    return reply.send({ url: buildSteamLoginUrl(returnTo, origin) });
+  });
+
+  /**
+   * GET /api/auth/steam/callback
+   * Steam redirects here after the user approves the OpenID request.
+   * The assertion is validated with Steam before the SteamID is accepted.
+   */
+  fastify.get('/callback', async (
+    req: FastifyRequest<{ Querystring: SteamAssertionQuery & { state?: string } }>,
+    reply: FastifyReply,
+  ) => {
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const stateEntry = steamStates.get(state);
+    const redirectTo = stateEntry?.redirectTo ?? '/setup?platform=steam';
+
+    if (!stateEntry || stateEntry.expiresAt < Date.now()) {
+      if (state) steamStates.delete(state);
+      return reply.redirect(
+        appendQuery(redirectTo, { steamError: 'Steam sign-in expired. Please try again.' }),
+        302,
+      );
+    }
+
+    steamStates.delete(state);
+
+    if (req.query['openid.mode'] === 'cancel') {
+      return reply.redirect(
+        appendQuery(redirectTo, { steamError: 'Steam sign-in was cancelled.' }),
+        302,
+      );
+    }
+
+    try {
+      const steamId = await validateSteamAssertion(req.query);
+      if (!steamId) {
+        return reply.redirect(
+          appendQuery(redirectTo, { steamError: 'Steam could not verify the sign-in response.' }),
+          302,
+        );
+      }
+
+      return reply.redirect(
+        appendQuery(redirectTo, { steamId, steamSignedIn: '1' }),
+        302,
+      );
+    } catch (err) {
+      logger.warn({ error: err }, 'Steam OpenID validation failed');
+      return reply.redirect(
+        appendQuery(redirectTo, { steamError: 'Steam sign-in failed. Please try again.' }),
+        302,
+      );
+    }
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Xbox OAuth Authentication Routes
 // Registered at /api/auth/xbox/ by routes/index.ts
@@ -74,7 +277,7 @@ async function getXboxOAuthSettings(): Promise<{
 export async function xboxAuthRoutes(fastify: FastifyInstance) {
   /**
    * GET /api/auth/xbox/url
-   * Returns the Microsoft OAuth authorization URL.
+   * Returns the Microsoft OAuth authorization URL (authorization-code flow).
    */
   fastify.get('/url', async (
     req: FastifyRequest<{ Querystring: { redirectTo?: string } }>,
@@ -83,13 +286,12 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     const settings = await getXboxOAuthSettings();
     if (!settings) {
       return reply.status(400).send({
-        error: 'Xbox OAuth not configured. Please set xbox_client_id and xbox_client_secret in Settings.',
+        error: 'Xbox OAuth not configured. Please set xbox_client_id, xbox_client_secret and xbox_redirect_uri in Settings.',
       });
     }
 
-    const redirectTo = req.query.redirectTo || '/setup';
+    const redirectTo = safeRedirectTo(req.query.redirectTo, '/setup');
     const state = buildState(redirectTo);
-
     const adapter = createXboxAdapter();
     const url = adapter.getAuthorizeUrl(settings.clientId, settings.redirectUri, state);
 
@@ -97,9 +299,67 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
   });
 
   /**
+   * POST /api/auth/xbox/device/start
+   * Start a public-client device-code flow. Only xbox_client_id is required;
+   * no client secret or redirect URI is used.
+   */
+  fastify.post('/device/start', async (_req: FastifyRequest, reply: FastifyReply) => {
+    const clientId = await configService.getSetting('xbox_client_id');
+    if (!clientId) {
+      return reply.status(400).send({
+        error: 'Xbox Client ID not configured. Add it in Settings → Xbox OAuth Settings.',
+      });
+    }
+
+    try {
+      const flow = await requestDeviceCode(clientId);
+      return reply.send(flow);
+    } catch (err) {
+      logger.error({ error: err }, 'Failed to start Xbox device-code flow');
+      return reply.status(502).send({
+        error: 'Could not start Xbox sign-in. Check the Client ID and try again.',
+      });
+    }
+  });
+
+  /**
+   * GET /api/auth/xbox/device/poll?flowId=...
+   * Poll Microsoft for device-code approval, then create/update the profile.
+   */
+  fastify.get('/device/poll', async (
+    req: FastifyRequest<{ Querystring: { flowId?: string } }>,
+    reply: FastifyReply,
+  ) => {
+    const flowId = req.query.flowId;
+    if (!flowId) {
+      return reply.status(400).send({ status: 'error', error: 'flowId is required' });
+    }
+
+    try {
+      const result = await pollDeviceCode(flowId);
+      if (result.status !== 'complete') {
+        return reply.send(result);
+      }
+
+      const adapter = createXboxAdapter();
+      const tokenBundle = await adapter.exchangeAccessTokenForBundle(
+        result.accessToken,
+        result.refreshToken,
+      );
+      const { profileId } = await upsertXboxProfile(tokenBundle);
+      return reply.send({ status: 'complete', profileId });
+    } catch (err) {
+      logger.error({ error: err }, 'Xbox device-code sign-in failed');
+      return reply.status(500).send({
+        status: 'error',
+        error: 'Xbox sign-in completed, but the profile could not be created. Please try again.',
+      });
+    }
+  });
+
+  /**
    * GET /api/auth/xbox/callback
-   * Microsoft redirects here after user authentication.
-   * Exchanges the code for tokens, creates/updates the Xbox profile, and redirects.
+   * Microsoft redirects here after user authentication (authorization-code flow).
    */
   fastify.get('/callback', async (
     req: FastifyRequest<{
@@ -115,91 +375,66 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     const { code, state, error, error_description } = req.query;
     const { redirectTo } = parseState(state || '');
 
-    // Handle OAuth errors from Microsoft
     if (error) {
       logger.warn({ error, error_description }, 'Xbox OAuth callback received error');
-      const redirectUrl = `${redirectTo}?error=xbox_auth_failed&message=${encodeURIComponent(error_description || error)}`;
-      return reply.redirect(redirectUrl, 302);
+      return reply.redirect(
+        appendQuery(redirectTo, {
+          error: 'xbox_auth_failed',
+          message: error_description || error,
+        }),
+        302,
+      );
     }
 
     if (!code) {
-      return reply.redirect(`${redirectTo}?error=xbox_auth_failed&message=${encodeURIComponent('No authorization code received')}`, 302);
+      return reply.redirect(
+        appendQuery(redirectTo, {
+          error: 'xbox_auth_failed',
+          message: 'No authorization code received',
+        }),
+        302,
+      );
     }
 
     try {
       const settings = await getXboxOAuthSettings();
       if (!settings) {
-        return reply.redirect(`${redirectTo}?error=xbox_auth_failed&message=${encodeURIComponent('Xbox OAuth not configured')}`, 302);
+        return reply.redirect(
+          appendQuery(redirectTo, {
+            error: 'xbox_auth_failed',
+            message: 'Xbox OAuth not configured',
+          }),
+          302,
+        );
       }
 
       const adapter = createXboxAdapter();
-
-      // Exchange authorization code for token bundle
       const tokenBundle = await adapter.exchangeCodeForTokens(
         code,
         settings.clientId,
         settings.clientSecret,
         settings.redirectUri,
       );
+      const { profileId } = await upsertXboxProfile(tokenBundle);
 
-      // Fetch Xbox profile (gamertag, avatar)
-      const xboxProfile = await adapter.getXboxProfile(
-        tokenBundle.xuid,
-        tokenBundle.xstsToken,
-        tokenBundle.userHash,
+      return reply.redirect(
+        appendQuery(redirectTo, { profileId, success: 'true' }),
+        302,
       );
-
-      // Create or update Profile document (upsert by XUID)
-      const credentials = {
-        refreshToken: tokenBundle.refreshToken || undefined,
-        accessToken: tokenBundle.xstsToken, // Store XSTS token as accessToken
-        tokenType: 'xbox',
-        expiresAt: tokenBundle.expiresAt,
-        scopes: ['XboxLive.signin', 'XboxLive.offline_access'],
-      };
-
-      let profile = await Profile.findOne({ platform: 'xbox', profileId: xboxProfile.xuid });
-      let isNewProfile = false;
-      if (profile) {
-        // Update existing profile
-        profile.displayName = xboxProfile.gamertag;
-        profile.credentials = { ...profile.credentials, ...credentials };
-        profile.markModified('credentials');
-        await profile.save();
-        logger.info({ profileId: xboxProfile.xuid, gamertag: xboxProfile.gamertag }, 'Updated existing Xbox profile');
-      } else {
-        // Create new profile
-        profile = new Profile({
-          platform: 'xbox',
-          profileId: xboxProfile.xuid,
-          displayName: xboxProfile.gamertag,
-          credentials,
-        });
-        await profile.save();
-        isNewProfile = true;
-        logger.info({ profileId: xboxProfile.xuid, gamertag: xboxProfile.gamertag }, 'Created new Xbox profile');
-      }
-
-      // Auto-start sync for new profiles (fire-and-forget)
-      if (isNewProfile) {
-        syncService.syncProfile(profile).catch((err) => {
-          logger.warn({ err, profileId: xboxProfile.xuid }, 'Auto-sync after new Xbox profile add failed');
-        });
-      }
-
-      const redirectUrl = `${redirectTo}?profileId=${profile._id}&success=true`;
-      return reply.redirect(redirectUrl, 302);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Authentication failed';
       logger.error({ error: err }, 'Xbox OAuth callback failed');
-      return reply.redirect(`${redirectTo}?error=xbox_auth_failed&message=${encodeURIComponent(message)}`, 302);
+      return reply.redirect(
+        appendQuery(redirectTo, { error: 'xbox_auth_failed', message }),
+        302,
+      );
     }
   });
 
   /**
    * POST /api/auth/xbox/refresh
    * Manually trigger token refresh for an Xbox profile.
-   * Returns 401 with authUrl when re-authentication is required.
+   * Returns 401 with authUrl when authorization-code re-authentication is available.
    */
   fastify.post('/refresh', async (
     req: FastifyRequest,
@@ -216,24 +451,23 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     const { profileId } = body;
-
-    // Find the profile
     const profile = await Profile.findById(profileId);
     if (!profile) {
       return reply.status(404).send({ error: 'Profile not found' });
     }
-
     if (profile.platform !== 'xbox') {
       return reply.status(400).send({ error: 'Profile is not an Xbox profile' });
     }
 
+    const settings = await getXboxRefreshSettings();
+    const authUrl = getXboxReauthUrl(settings);
+
+    if (!settings) {
+      return reply.status(500).send({ error: 'Xbox OAuth not configured' });
+    }
+
     const creds = profile.getDecryptedCredentials();
     if (!creds.refreshToken) {
-      // Re-auth required — generate new auth URL
-      const settings = await getXboxOAuthSettings();
-      const authUrl = settings
-        ? createXboxAdapter().getAuthorizeUrl(settings.clientId, settings.redirectUri)
-        : null;
       return reply.status(401).send({
         error: 'Xbox re-authentication required',
         ...(authUrl ? { authUrl } : {}),
@@ -241,11 +475,6 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     try {
-      const settings = await getXboxOAuthSettings();
-      if (!settings) {
-        return reply.status(500).send({ error: 'Xbox OAuth not configured' });
-      }
-
       const adapter = createXboxAdapter();
       const tokenBundle = await adapter.refreshXboxTokens(
         creds.refreshToken,
@@ -253,10 +482,9 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
         settings.clientSecret,
       );
 
-      // Update stored credentials with new tokens
       profile.credentials = {
         ...profile.credentials,
-        refreshToken: tokenBundle.refreshToken || creds.refreshToken, // Keep old refresh if new one not provided
+        refreshToken: tokenBundle.refreshToken || creds.refreshToken,
         accessToken: tokenBundle.xstsToken,
         tokenType: 'xbox',
         expiresAt: tokenBundle.expiresAt,
@@ -267,15 +495,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
       logger.info({ profileId: profile.profileId }, 'Xbox tokens refreshed successfully');
       return reply.send({ success: true, expiresAt: tokenBundle.expiresAt.toISOString() });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Token refresh failed';
       logger.warn({ error: err, profileId }, 'Xbox token refresh failed — re-auth may be required');
-
-      // If refresh fails due to expired/revoked token, return 401 with re-auth URL
-      const settings = await getXboxOAuthSettings();
-      const authUrl = settings
-        ? createXboxAdapter().getAuthorizeUrl(settings.clientId, settings.redirectUri)
-        : null;
-
       return reply.status(401).send({
         error: 'Xbox re-authentication required',
         ...(authUrl ? { authUrl } : {}),
@@ -332,7 +552,7 @@ export async function playstationAuthRoutes(fastify: FastifyInstance) {
       logger.warn({ error: message }, 'PSN NPSSO token validation failed');
       return reply.status(400).send({
         valid: false,
-        error: `NPSSO token is invalid or expired. Obtain a new one from https://ca.account.sony.com/api/v1/ssocookie`,
+        error: 'NPSSO token is invalid or expired. Obtain a new one from https://ca.account.sony.com/api/v1/ssocookie',
       });
     }
   });

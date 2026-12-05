@@ -35,11 +35,14 @@ export function startMongo(options: MongoOptions): ManagedProcess {
 
   const baseStop = managed.stop;
   managed.stop = async () => {
-    // Ask mongod to shut down cleanly before falling back to signalling.
-    spawnSync(options.mongodBin, ['--dbpath', options.dbDir, '--shutdown'], {
-      timeout: 5_000,
-      windowsHide: true,
-    });
+    // mongod supports --shutdown on Unix but not on Windows. On Windows fall
+    // back to terminating the process; WiredTiger recovers on next start.
+    if (process.platform !== 'win32') {
+      spawnSync(options.mongodBin, ['--dbpath', options.dbDir, '--shutdown'], {
+        timeout: 5_000,
+        windowsHide: true,
+      });
+    }
     await baseStop();
   };
 

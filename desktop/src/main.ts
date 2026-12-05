@@ -16,6 +16,27 @@ let sidecars: ManagedProcess[] = [];
 let shutdownPromise: Promise<void> | null = null;
 let shutdownComplete = false;
 
+const AUTH_NAVIGATION_HOSTS = [
+  'steamcommunity.com',
+  'steampowered.com',
+  'login.microsoftonline.com',
+  'login.live.com',
+  'login.microsoft.com',
+  'account.live.com',
+  'microsoft.com',
+];
+
+function isAuthNavigation(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return AUTH_NAVIGATION_HOSTS.some(
+      (allowed) => host === allowed || host.endsWith(`.${allowed}`),
+    );
+  } catch {
+    return false;
+  }
+}
+
 function splashHtml(): string {
   return `<!doctype html>
 <html>
@@ -80,7 +101,12 @@ function createWindow(runtime: RuntimePaths): void {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith('http://127.0.0.1:') || url.startsWith('http://localhost:') || url.startsWith('data:')) {
+    if (
+      url.startsWith('http://127.0.0.1:')
+      || url.startsWith('http://localhost:')
+      || url.startsWith('data:')
+      || isAuthNavigation(url)
+    ) {
       return;
     }
     event.preventDefault();

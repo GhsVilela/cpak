@@ -5,6 +5,11 @@
   "author": "ghsvilela",
   "license": "Apache-2.0",
   "description": "CPAK portable desktop shell",
+  "homepage": "https://github.com/Ghsvilela/cpak",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ghsvilela/cpak.git"
+  },
   "main": "dist/main.js",
   "engines": {
     "node": ">=22.12.0"

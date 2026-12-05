@@ -13,7 +13,18 @@ const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 function run(command, args, cwd) {
   console.log(`\n> ${command} ${args.join(' ')}  (${cwd})`);
-  const result = spawnSync(command, args, { cwd, stdio: 'inherit', env: process.env });
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: 'inherit',
+    env: process.env,
+    // Node 22 on Windows can no longer spawn .cmd files without a shell.
+    shell: process.platform === 'win32',
+  });
+
+  if (result.error) {
+    throw result.error;
+  }
+
   if (result.status !== 0) {
     throw new Error(`Command failed (${result.status}): ${command} ${args.join(' ')}`);
   }

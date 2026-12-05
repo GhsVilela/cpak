@@ -30,7 +30,7 @@ const _sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // These are the Entra v2 scopes for the custom app registration.
 // Token exchange goes to login.microsoftonline.com (v2 endpoint), NOT login.live.com.
 // The resulting access_token is then passed to the Xbox pipeline via xnet.
-const XBOX_SCOPE = 'XboxLive.signin XboxLive.offline_access';
+export const XBOX_SCOPE = 'XboxLive.signin XboxLive.offline_access';
 const ENTRA_TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
 
 // ---------------------------------------------------------------------------
@@ -317,6 +317,17 @@ export class XboxAdapter {
   }
 
   /**
+   * Complete the Xbox token pipeline after a public-client device-code grant.
+   * The Microsoft token response is obtained by the device-code service.
+   */
+  async exchangeAccessTokenForBundle(
+    accessToken: string,
+    refreshToken: string | null,
+  ): Promise<XboxTokenBundle> {
+    return this._exchangeLiveAccessTokenForBundle(accessToken, refreshToken);
+  }
+
+  /**
    * Refresh Xbox tokens using a stored refresh token.
    * Returns updated token bundle with new XSTS credentials.
    * Uses login.microsoftonline.com/consumers (v2 endpoint) for custom app registrations.
@@ -324,16 +335,19 @@ export class XboxAdapter {
   async refreshXboxTokens(
     refreshToken: string,
     clientId: string,
-    clientSecret: string,
+    clientSecret?: string,
   ): Promise<XboxTokenBundle> {
-    // Step 1: Refresh via Entra v2 token endpoint
+    // Step 1: Refresh via Entra v2 token endpoint. Public clients (device code)
+    // do not have a secret; confidential clients still send one.
     const body = new URLSearchParams({
       client_id: clientId,
-      client_secret: clientSecret,
       refresh_token: refreshToken,
       grant_type: 'refresh_token',
       scope: XBOX_SCOPE,
     });
+    if (clientSecret) {
+      body.set('client_secret', clientSecret);
+    }
 
     const res = await fetch(ENTRA_TOKEN_URL, {
       method: 'POST',
