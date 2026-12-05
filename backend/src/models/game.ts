@@ -22,8 +22,8 @@ export interface IGame extends Document {
   lastPlayed?: Date;
   /** Xbox-specific: total minutes played (from TitleHub API) */
   playTimeMinutes?: number;
-  /** How the game was discovered: owned or played_history (ClientGetLastPlayedTimes / recent) */
-  ownershipSource?: 'owned' | 'played_history';
+  /** How the game was discovered: owned, family shared, or play history only */
+  ownershipSource?: 'owned' | 'family_shared' | 'played_history';
   /** True when achievement data could not be fetched (e.g. refunded/expired license) */
   achievementsFetchFailed?: boolean;
   /** True when the user has manually hidden this game */
@@ -36,6 +36,14 @@ export interface IGame extends Document {
   trophyGold?: number | null;
   /** PlayStation-specific: count of earned platinum trophies (0 or 1) */
   trophyPlatinum?: number | null;
+  /** PlayStation-specific: true when the title defines a Platinum trophy */
+  hasPlatinum?: boolean;
+  /** Xbox-specific: true when Xbox has awarded this game Mythic status */
+  isMythic?: boolean;
+  /** Xbox-specific: number of achievements in the original/base game group */
+  baseGameAchievementsTotal?: number;
+  /** Xbox-specific: number of base game achievements the user has unlocked */
+  baseGameAchievementsUnlocked?: number;
   /**
    * True when the title's achievements/trophies are split into multiple sets
    * (base game plus DLC/updates). Only set when the platform/developer exposes
@@ -67,13 +75,17 @@ const GameSchema = new Schema<IGame>(
     maxGamerscore: { type: Number },
     lastPlayed: { type: Date },
     playTimeMinutes: { type: Number },
-    ownershipSource: { type: String, enum: ['owned', 'played_history'] },
+    ownershipSource: { type: String, enum: ['owned', 'family_shared', 'played_history'] },
     achievementsFetchFailed: { type: Boolean },
     isHidden: { type: Boolean },
     trophyBronze: { type: Number, default: null },
     trophySilver: { type: Number, default: null },
     trophyGold: { type: Number, default: null },
     trophyPlatinum: { type: Number, default: null },
+    hasPlatinum: { type: Boolean, default: false },
+    isMythic: { type: Boolean, default: false },
+    baseGameAchievementsTotal: { type: Number },
+    baseGameAchievementsUnlocked: { type: Number },
     hasAchievementGroups: { type: Boolean },
     lastSyncedAt: { type: Date, default: Date.now },
   },

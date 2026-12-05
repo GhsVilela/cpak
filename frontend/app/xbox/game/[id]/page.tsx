@@ -3,6 +3,8 @@
 import { use, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../../../services/apiClient';
+import AchievementRarity from '../../../../components/AchievementRarity';
+import { isPlatformListUrl } from '../../../../lib/navigation';
 
 interface Game {
   _id: string;
@@ -18,6 +20,11 @@ interface Game {
   maxGamerscore?: number;
   lastPlayed?: string;
   playTimeMinutes?: number;
+  /** Mythic achievement support / status (Xbox, Oct 2026 update). */
+  isMythic?: boolean;
+  baseGameAchievementsTotal?: number;
+  baseGameAchievementsUnlocked?: number;
+  hasAchievementGroups?: boolean;
 }
 
 interface Achievement {
@@ -30,6 +37,13 @@ interface Achievement {
   iconPath?: string;
   iconGrayPath?: string;
   gamerscore?: number;
+  /** Global unlock percentage from Xbox rarity data (Xbox One/Series only). */
+  globalPercent?: number;
+  /** Platform rarity label ("Rare" / "Common"). */
+  rarityCategory?: string;
+  groupId?: string;
+  groupName?: string;
+  groupOrder?: number;
 }
 
 function formatLastPlayed(iso: string): string {
@@ -54,7 +68,7 @@ function formatPlaytime(minutes: number): string {
 function AchievementCard({ achievement, locked = false }: { achievement: Achievement; locked?: boolean }) {
   if (locked) {
     return (
-      <div className="flex items-start gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
+      <div className="flex items-center gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
         <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
           {/* Xbox stores a single icon; locked icons use CSS grayscale */}
           {achievement.iconPath || achievement.iconGrayPath ? (
@@ -79,13 +93,19 @@ function AchievementCard({ achievement, locked = false }: { achievement: Achieve
           {achievement.description && (
             <p className="mt-1 text-sm text-gray-500">{achievement.description}</p>
           )}
+          <AchievementRarity
+            globalPercent={achievement.globalPercent}
+            rarityCategory={achievement.rarityCategory}
+            muted
+            platform="xbox"
+          />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
         {achievement.iconPath ? (
           <img
@@ -109,12 +129,123 @@ function AchievementCard({ achievement, locked = false }: { achievement: Achieve
         {achievement.description && (
           <p className="mt-1 text-sm text-gray-400">{achievement.description}</p>
         )}
+        <AchievementRarity
+          globalPercent={achievement.globalPercent}
+          rarityCategory={achievement.rarityCategory}
+          platform="xbox"
+        />
         {achievement.unlockedAt && (
           <p className="mt-2 text-xs text-gray-500">
             Unlocked: {new Date(achievement.unlockedAt).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+interface AchievementGroup {
+  id: string;
+  name: string;
+  order: number;
+  items: Achievement[];
+}
+
+function groupAchievements(achievements: Achievement[]): AchievementGroup[] {
+  const map = new Map<string, AchievementGroup>();
+  for (const achievement of achievements) {
+    const id = achievement.groupId ?? '__default__';
+    if (!map.has(id)) {
+      map.set(id, {
+        id,
+        // Keep existing synced data readable: older rows used the longer label.
+        name: achievement.groupName === 'DLC / Game Update'
+          ? 'DLC / Update'
+          : achievement.groupName ?? 'Base Game',
+        order: achievement.groupOrder ?? 0,
+        items: [],
+      });
+    }
+    map.get(id)!.items.push(achievement);
+  }
+  return Array.from(map.values()).sort((a, b) => a.order - b.order);
+}
+
+function AchievementGroupSection({
+  group,
+  defaultOpen = false,
+}: {
+  group: AchievementGroup;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const groupUnlocked = group.items.filter((a) => a.unlockedAt);
+  const groupLocked = group.items.filter((a) => !a.unlockedAt);
+  const percent = group.items.length > 0 ? Math.round((groupUnlocked.length / group.items.length) * 100) : 0;
+  const totalGamerscore = group.items.reduce((total, achievement) => total + (achievement.gamerscore ?? 0), 0);
+  const unlockedGamerscore = groupUnlocked.reduce((total, achievement) => total + (achievement.gamerscore ?? 0), 0);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-[var(--surface-raised)]"
+      >
+        <span className={`text-xs text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 truncate text-lg font-semibold text-[var(--xbox-accent)]">{group.name}</span>
+          </span>
+          <span className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <span
+              className="rounded border border-gray-500 bg-gray-700 px-2 py-0.5 text-xs font-bold text-white"
+              title="Gamerscore unlocked in this category"
+            >
+              {unlockedGamerscore.toLocaleString()} / {totalGamerscore.toLocaleString()} G
+            </span>
+            <span className="text-sm text-gray-400">
+              {groupUnlocked.length} / {group.items.length}
+            </span>
+          </span>
+          <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-[var(--border-muted)]">
+            <span
+              className="block h-full rounded-full bg-[var(--xbox-accent)] transition-all"
+              style={{ width: `${percent}%` }}
+            />
+          </span>
+        </span>
+      </button>
+
+      {open && (
+        <div className="space-y-4 border-t border-[var(--border-muted)] px-4 pb-4 pt-4">
+          {groupUnlocked.length > 0 && (
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                Unlocked ({groupUnlocked.length})
+              </h3>
+              <div className="space-y-2">
+                {groupUnlocked.map((achievement) => (
+                  <AchievementCard key={achievement._id} achievement={achievement} />
+                ))}
+              </div>
+            </div>
+          )}
+          {groupLocked.length > 0 && (
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Locked ({groupLocked.length})
+              </h3>
+              <div className="space-y-2">
+                {groupLocked.map((achievement) => (
+                  <AchievementCard key={achievement._id} achievement={achievement} locked />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -127,6 +258,7 @@ export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: 
   const router = useRouter();
   const searchParams = useSearchParams();
   const profileId = searchParams.get('profileId');
+  const returnTo = searchParams.get('returnTo');
   const [game, setGame] = useState<Game | null>(null);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,7 +297,12 @@ export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: 
     }
   };
 
-  const backHref = profileId ? `/xbox?profileId=${profileId}` : '/xbox';
+  const backHref =
+    isPlatformListUrl(returnTo, 'xbox')
+      ? returnTo
+      : profileId
+        ? `/xbox?profileId=${profileId}`
+        : '/xbox';
 
   if (loading) {
     return (
@@ -193,6 +330,13 @@ export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: 
 
   const unlockedAchievements = achievements.filter((a) => a.unlockedAt);
   const lockedAchievements = achievements.filter((a) => !a.unlockedAt);
+  const groups = groupAchievements(achievements);
+  const supportsMythic =
+    !!game.isMythic ||
+    (game.baseGameAchievementsTotal ?? 0) > 0 ||
+    !!game.hasAchievementGroups;
+  const showGroups = groups.length > 0 && (supportsMythic || groups.length > 1);
+  const expandSingleGroup = groups.length === 1;
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -259,34 +403,47 @@ export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: 
         </div>
       </div>
 
-      {/* Achievements list */}
+      {/* Achievements list. Mythic-enabled games are split into Base Game and
+          DLC/Game Update groups; other games keep the flat unlocked/locked list. */}
       <div className="space-y-6">
-        {/* Unlocked achievements */}
-        {unlockedAchievements.length > 0 && (
-          <div>
-            <h2 className="mb-4 text-xl font-semibold text-[var(--xbox-accent)]">
-              Unlocked ({unlockedAchievements.length})
-            </h2>
-            <div className="space-y-2">
-              {unlockedAchievements.map((achievement) => (
-                <AchievementCard key={achievement._id} achievement={achievement} />
-              ))}
-            </div>
-          </div>
-        )}
+        {showGroups ? (
+          groups.map((group) => (
+            <AchievementGroupSection
+              key={group.id}
+              group={group}
+              defaultOpen={expandSingleGroup}
+            />
+          ))
+        ) : (
+          <>
+            {/* Unlocked achievements */}
+            {unlockedAchievements.length > 0 && (
+              <div>
+                <h2 className="mb-4 text-xl font-semibold text-[var(--xbox-accent)]">
+                  Unlocked ({unlockedAchievements.length})
+                </h2>
+                <div className="space-y-2">
+                  {unlockedAchievements.map((achievement) => (
+                    <AchievementCard key={achievement._id} achievement={achievement} />
+                  ))}
+                </div>
+              </div>
+            )}
 
-        {/* Locked achievements */}
-        {lockedAchievements.length > 0 && (
-          <div>
-            <h2 className="mb-4 text-xl font-semibold text-gray-400">
-              Locked ({lockedAchievements.length})
-            </h2>
-            <div className="space-y-2">
-              {lockedAchievements.map((achievement) => (
-                <AchievementCard key={achievement._id} achievement={achievement} locked />
-              ))}
-            </div>
-          </div>
+            {/* Locked achievements */}
+            {lockedAchievements.length > 0 && (
+              <div>
+                <h2 className="mb-4 text-xl font-semibold text-gray-400">
+                  Locked ({lockedAchievements.length})
+                </h2>
+                <div className="space-y-2">
+                  {lockedAchievements.map((achievement) => (
+                    <AchievementCard key={achievement._id} achievement={achievement} locked />
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {/* Empty state */}

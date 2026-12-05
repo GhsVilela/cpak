@@ -23,8 +23,11 @@ interface Game {
   iconImagePath?: string;
   heroImagePath?: string;
   profileId: string;
-  ownershipSource?: 'owned' | 'played_history';
+  ownershipSource?: 'owned' | 'family_shared' | 'played_history';
   achievementsFetchFailed?: boolean;
+  hasAchievementGroups?: boolean;
+  baseGameAchievementsTotal?: number;
+  baseGameAchievementsUnlocked?: number;
   isHidden?: boolean;
 }
 
@@ -36,6 +39,15 @@ interface GamesResponse {
     offset: number;
     hasMore: boolean;
     totalAchievementsUnlocked?: number;
+    /** Achievement sets (base game or DLC/update) fully completed. */
+    completedGroupsTotal?: number;
+    /** Games where every tracked achievement is unlocked. */
+    completedGamesTotal?: number;
+    /** Average completion percentage across tracked games. */
+    averageCompletionPercent?: number;
+    /** Unlocked achievements owned by fewer than 10% of Steam players. */
+    rareAchievementsTotal?: number;
+    /** Legacy alias for completedGroupsTotal. */
     completedTotal?: number;
   };
 }
@@ -46,6 +58,7 @@ interface SyncStatus {
     status: string;
     progress: number;
     message: string;
+    phase?: string;
   };
   lastCompleted?: {
     completedAt: string;
@@ -71,12 +84,19 @@ function SteamPageContent() {
   const [error, setError] = useState('');
   const [noProfiles, setNoProfiles] = useState(false);
   const [onlyCompleted, setOnlyCompleted] = useState(false);
+  const [onlyBaseCompleted, setOnlyBaseCompleted] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [sortBy, setSortBy] = useState<string>('completionPercent');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(100);
+  const [currentPage, setCurrentPage] = useState(() => {
+    const page = Number(searchParams.get('page'));
+    return Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+  });
+  const [itemsPerPage, setItemsPerPage] = useState(() => {
+    const perPage = Number(searchParams.get('perPage'));
+    return [50, 100, 200, 500].includes(perPage) ? perPage : 100;
+  });
   const [reloadTrigger, setReloadTrigger] = useState(0);
   const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>(
     searchParams.get('profileId') || undefined
@@ -87,8 +107,14 @@ function SteamPageContent() {
   // Persistent tracked achievement count — unfiltered, only refreshed on profile/sync change
   const [baseTrackedAchievements, setBaseTrackedAchievements] = useState<number | undefined>(undefined);
 
-  // Completed achievement groups (unit of completion) — unfiltered base
-  const [baseCompletedTotal, setBaseCompletedTotal] = useState<number | undefined>(undefined);
+  // Completed achievement groups (base game + DLC/update sets) — unfiltered base
+  const [baseCompletedGroups, setBaseCompletedGroups] = useState<number | undefined>(undefined);
+  // Games where every achievement is unlocked — unfiltered base
+  const [baseCompletedGames, setBaseCompletedGames] = useState<number | undefined>(undefined);
+  // Average completion percentage across the library — unfiltered base
+  const [baseAverageCompletion, setBaseAverageCompletion] = useState<number | undefined>(undefined);
+  // Unlocked rare achievements (< 10% global unlock rate) — unfiltered base
+  const [baseRareAchievements, setBaseRareAchievements] = useState<number | undefined>(undefined);
 
   // View mode — persisted per-platform in localStorage
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -123,21 +149,42 @@ function SteamPageContent() {
     if (selectedProfileId) {
       // Load per-profile toggle state synchronously before loading games
       const savedOnlyCompleted = localStorage.getItem(`steam_onlyCompleted_${selectedProfileId}`) === 'true';
+      const savedOnlyBaseCompleted =
+        !savedOnlyCompleted &&
+        localStorage.getItem(`steam_onlyBaseCompleted_${selectedProfileId}`) === 'true';
       const savedShowHidden = localStorage.getItem(`steam_showHidden_${selectedProfileId}`) === 'true';
       const savedSortBy = localStorage.getItem(`steam_sortBy_${selectedProfileId}`) || 'completionPercent';
       const savedSortOrder = (localStorage.getItem(`steam_sortOrder_${selectedProfileId}`) || 'desc') as 'asc' | 'desc';
       const savedPerPage = Number(localStorage.getItem(`steam_perPage_${selectedProfileId}`)) || 100;
       setOnlyCompleted(savedOnlyCompleted);
+      setOnlyBaseCompleted(savedOnlyBaseCompleted);
       setShowHidden(savedShowHidden);
       setSortBy(savedSortBy);
       setSortOrder(savedSortOrder);
       setItemsPerPage(savedPerPage);
-      loadGames({ onlyCompleted: savedOnlyCompleted, showHidden: savedShowHidden });
+      loadGames({ onlyCompleted: savedOnlyCompleted, onlyBaseCompleted: savedOnlyBaseCompleted, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
       loadBaseTrackedAchievements();
     }
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, searchQuery]);
+
+  // Keep the current page/per-page in the URL so returning from a game
+  // (browser back or the in-app back button) restores the same pagination.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('profileId', selectedProfileId);
+    if (currentPage > 1) params.set('page', String(currentPage));
+    else params.delete('page');
+    if (itemsPerPage !== 100) params.set('perPage', String(itemsPerPage));
+    else params.delete('perPage');
+
+    const next = params.toString();
+    if (next !== searchParams.toString()) {
+      router.replace(`/steam${next ? `?${next}` : ''}`, { scroll: false });
+    }
+  }, [currentPage, itemsPerPage, selectedProfileId, searchParams, router]);
 
   // Reload games when toggle state changes (user clicks a toggle)
   const toggleReloadRef = useRef(false);
@@ -147,9 +194,9 @@ function SteamPageContent() {
       return;
     }
     if (selectedProfileId) {
-      loadGames({ onlyCompleted, showHidden });
+      loadGames({ onlyCompleted, onlyBaseCompleted, showHidden });
     }
-  }, [onlyCompleted, showHidden]);
+  }, [onlyCompleted, onlyBaseCompleted, showHidden]);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -175,6 +222,7 @@ function SteamPageContent() {
     }
     
     setSelectedProfileId(profileId);
+    setCurrentPage(1);
     router.push(`/steam?profileId=${profileId}`, { scroll: false });
   };
 
@@ -189,11 +237,20 @@ function SteamPageContent() {
         offset: '0',
       });
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
-      const { totalAchievementsUnlocked, completedTotal } = response.pagination;
+      const {
+        totalAchievementsUnlocked,
+        completedGroupsTotal,
+        completedGamesTotal,
+        averageCompletionPercent,
+        rareAchievementsTotal,
+        completedTotal,
+      } = response.pagination;
       setBaseTrackedAchievements(totalAchievementsUnlocked);
-      if (completedTotal !== undefined) {
-        setBaseCompletedTotal(completedTotal);
-      }
+      const groups = completedGroupsTotal ?? completedTotal;
+      if (groups !== undefined) setBaseCompletedGroups(groups);
+      if (completedGamesTotal !== undefined) setBaseCompletedGames(completedGamesTotal);
+      if (averageCompletionPercent !== undefined) setBaseAverageCompletion(averageCompletionPercent);
+      if (rareAchievementsTotal !== undefined) setBaseRareAchievements(rareAchievementsTotal);
     } catch {
       // ignore — not critical
     }
@@ -211,7 +268,7 @@ function SteamPageContent() {
     await loadGames({ page: 1, perPage: newItemsPerPage });
   };
 
-  const loadGames = async (overrides?: { page?: number; perPage?: number; onlyCompleted?: boolean; showHidden?: boolean }) => {
+  const loadGames = async (overrides?: { page?: number; perPage?: number; onlyCompleted?: boolean; onlyBaseCompleted?: boolean; showHidden?: boolean }) => {
     if (!selectedProfileId) return;
 
     setLoading(true);
@@ -220,6 +277,7 @@ function SteamPageContent() {
     const page = overrides?.page ?? currentPage;
     const perPage = overrides?.perPage ?? itemsPerPage;
     const effectiveOnlyCompleted = overrides?.onlyCompleted ?? onlyCompleted;
+    const effectiveOnlyBaseCompleted = overrides?.onlyBaseCompleted ?? onlyBaseCompleted;
     const effectiveShowHidden = overrides?.showHidden ?? showHidden;
 
     try {
@@ -234,6 +292,9 @@ function SteamPageContent() {
       
       if (effectiveOnlyCompleted) {
         params.append('onlyCompleted', 'true');
+      }
+      if (effectiveOnlyBaseCompleted) {
+        params.append('onlyBaseCompleted', 'true');
       }
       if (!effectiveShowHidden) {
         params.append('excludeHidden', 'true');
@@ -451,10 +512,10 @@ function SteamPageContent() {
         {/* Sync Status Banner */}
         {selectedProfileId && syncStatus?.current && (
           <div className="mb-4 p-3 bg-sky-900/20 border border-sky-500/30 rounded">
-            <div className="flex items-center justify-between text-sm mb-2">
-              <span className="text-sky-400 font-medium">{syncStatus.current.message}</span>
-              <div className="flex items-center gap-3">
-                <span className="text-sky-400 font-bold">{syncStatus.current.progress}%</span>
+            <div className="mb-2 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <span className="min-w-0 break-words text-sky-400 font-medium">{syncStatus.current.message}</span>
+              <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
+                <span className="whitespace-nowrap text-sky-400 font-bold">{syncStatus.current.progress}%</span>
                 <button
                   onClick={cancelSync}
                   className="text-sm px-3 py-1.5 bg-red-600/20 hover:bg-red-600/40 border border-red-500/50 rounded text-red-400 transition font-medium"
@@ -486,19 +547,54 @@ function SteamPageContent() {
                 valueClassName="text-[var(--steam-accent)]"
               />
             )}
-            {baseCompletedTotal !== undefined && (
+            {baseRareAchievements !== undefined && (
               <StatTile
-                title="Completed achievement groups across your library — a normal game counts once, games with separate DLC/update groups count once per completed group."
-                label="Games & Groups Completed"
+                title="Unlocked achievements owned by fewer than 10% of Steam players — Steam's rare achievement threshold."
+                label="Rare Achievements"
                 value={
-                  <span className="text-[var(--steam-accent)]">{baseCompletedTotal.toLocaleString()}</span>
+                  <span className="text-[var(--steam-accent)]">{baseRareAchievements.toLocaleString()}</span>
+                }
+              />
+            )}
+            {baseCompletedGames !== undefined && (
+              <StatTile
+                title="Games where every tracked achievement — base game and DLC/updates — is unlocked."
+                label="Completed Games"
+                value={
+                  <span className="text-[var(--steam-accent)]">{baseCompletedGames.toLocaleString()}</span>
+                }
+              />
+            )}
+            {baseCompletedGroups !== undefined && (
+              <StatTile
+                title="Achievement sets fully completed across your library. A base game set and each DLC/update set count separately."
+                label="Completed Sets"
+                value={
+                  <span className="text-[var(--steam-accent)]">{baseCompletedGroups.toLocaleString()}</span>
+                }
+              />
+            )}
+            {baseAverageCompletion !== undefined && (
+              <StatTile
+                title={`Steam's average game completion rate across eligible games, rounded down for display. Exact average: ${baseAverageCompletion.toFixed(2)}%`}
+                label="Avg Completion"
+                value={
+                  <span className="text-[var(--steam-accent)]">{Math.floor(baseAverageCompletion)}%</span>
                 }
               />
             )}
             <StatTile
               label="Last Sync"
               bold={false}
-              spanFull={baseTrackedAchievements === undefined}
+              spanFull={
+                [
+                  baseTrackedAchievements,
+                  baseCompletedGames,
+                  baseCompletedGroups,
+                  baseAverageCompletion,
+                  baseRareAchievements,
+                ].filter((value) => value !== undefined).length % 2 === 0
+              }
               value={
                 <>
                   {formatRelativeTime(syncStatus.lastCompleted.completedAt)}
@@ -520,7 +616,25 @@ function SteamPageContent() {
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           onlyCompleted={onlyCompleted}
-          onOnlyCompletedChange={(next) => { setOnlyCompleted(next); if (selectedProfileId) localStorage.setItem(`steam_onlyCompleted_${selectedProfileId}`, String(next)); }}
+          onOnlyCompletedChange={(next) => {
+            setOnlyCompleted(next);
+            if (next) setOnlyBaseCompleted(false);
+            if (selectedProfileId) {
+              localStorage.setItem(`steam_onlyCompleted_${selectedProfileId}`, String(next));
+              if (next) localStorage.setItem(`steam_onlyBaseCompleted_${selectedProfileId}`, 'false');
+            }
+          }}
+          secondaryFilterLabel="Completed Only"
+          secondaryFilter={onlyBaseCompleted}
+          onSecondaryFilterChange={(next) => {
+            setOnlyBaseCompleted(next);
+            if (next) setOnlyCompleted(false);
+            if (selectedProfileId) {
+              localStorage.setItem(`steam_onlyBaseCompleted_${selectedProfileId}`, String(next));
+              if (next) localStorage.setItem(`steam_onlyCompleted_${selectedProfileId}`, 'false');
+            }
+          }}
+          secondaryFilterTitle="Games whose base-game achievements are complete. DLC and update sets are not required."
           showHidden={showHidden}
           onShowHiddenChange={(next) => { setShowHidden(next); if (selectedProfileId) localStorage.setItem(`steam_showHidden_${selectedProfileId}`, String(next)); }}
           showHiddenTitle="Show games with revoked licenses and games you have manually hidden."
@@ -571,7 +685,7 @@ function SteamPageContent() {
       {selectedProfileId && totalCount > 0 && (
         <div className="mb-4 flex items-center justify-between flex-wrap gap-4">
           <p className="text-sm text-gray-400">
-            Showing {((currentPage - 1) * itemsPerPage) + 1}-{Math.min(currentPage * itemsPerPage, totalCount)} of {totalCount} {onlyCompleted ? 'completed' : 'total'} games
+            Showing {((currentPage - 1) * itemsPerPage) + 1}-{Math.min(currentPage * itemsPerPage, totalCount)} of {totalCount} {onlyCompleted || onlyBaseCompleted ? 'completed' : 'total'} games
           </p>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
@@ -615,7 +729,13 @@ function SteamPageContent() {
           games={games} 
           loading={loading}
           viewMode={viewMode}
-          emptyMessage={onlyCompleted ? 'No 100% completed Steam games yet.' : 'No Steam games found. Try syncing your profile.'}
+          emptyMessage={
+            onlyBaseCompleted
+              ? 'No completed Steam games yet.'
+              : onlyCompleted
+                ? 'No 100% completed Steam games yet.'
+                : 'No Steam games found. Try syncing your profile.'
+          }
           onGamesUpdated={() => setReloadTrigger((r) => r + 1)}
         />
       )}

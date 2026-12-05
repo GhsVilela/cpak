@@ -52,6 +52,7 @@ interface SyncStatus {
     status: string;
     progress: number;
     message: string;
+    phase?: string;
   };
   lastCompleted?: {
     completedAt: string;
@@ -75,7 +76,12 @@ interface PSNProfile {
   displayName: string;
   platform: string;
   credentials?: {
+    configured?: boolean;
+    /** Access-token expiry. */
     expiresAt?: string;
+    /** Refresh-token expiry — the actual PSN login lifetime. */
+    refreshTokenExpiresAt?: string;
+    refreshTokenConfigured?: boolean;
   };
 }
 
@@ -95,12 +101,19 @@ function PlayStationPageContent() {
   const [error, setError] = useState('');
   const [noProfiles, setNoProfiles] = useState(false);
   const [onlyCompleted, setOnlyCompleted] = useState(false);
+  const [onlyPlatinum, setOnlyPlatinum] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [sortBy, setSortBy] = useState<string>('completionPercent');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(100);
+  const [currentPage, setCurrentPage] = useState(() => {
+    const page = Number(searchParams.get('page'));
+    return Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+  });
+  const [itemsPerPage, setItemsPerPage] = useState(() => {
+    const perPage = Number(searchParams.get('perPage'));
+    return [50, 100, 200, 500].includes(perPage) ? perPage : 100;
+  });
   const [reloadTrigger, setReloadTrigger] = useState(0);
   const [generationFilter, setGenerationFilter] = useState('');
   const [trophySummary, setTrophySummary] = useState<TrophySummary | undefined>(undefined);
@@ -149,32 +162,64 @@ function PlayStationPageContent() {
     }).catch(() => {/* ignore */});
   }, [selectedProfileId]);
 
-  // Check if token is expired
+  // Check if the PSN login is actually expired.
+  //
+  // `expiresAt` is only the short-lived access-token expiry (about one hour).
+  // The account is still usable as long as the long-lived refresh token is
+  // valid, so only fall back to `expiresAt` when no refresh token exists.
+  const psnCredentials = selectedProfile?.credentials;
   const tokenExpired =
-    selectedProfile?.credentials?.expiresAt &&
-    new Date(selectedProfile.credentials.expiresAt) < new Date();
+    !!psnCredentials &&
+    (
+      psnCredentials.refreshTokenExpiresAt
+        ? new Date(psnCredentials.refreshTokenExpiresAt) < new Date()
+        : psnCredentials.refreshTokenConfigured === false && !!psnCredentials.expiresAt
+          ? new Date(psnCredentials.expiresAt) < new Date()
+          : false
+    );
 
   useEffect(() => {
     if (selectedProfileId) {
       const savedOnlyCompleted = localStorage.getItem(`playstation_onlyCompleted_${selectedProfileId}`) === 'true';
+      const savedOnlyPlatinum =
+        !savedOnlyCompleted &&
+        localStorage.getItem(`playstation_onlyPlatinum_${selectedProfileId}`) === 'true';
       const savedShowHidden = localStorage.getItem(`playstation_showHidden_${selectedProfileId}`) === 'true';
       const savedSortBy = localStorage.getItem(`playstation_sortBy_${selectedProfileId}`) || 'completionPercent';
       const savedSortOrder = (localStorage.getItem(`playstation_sortOrder_${selectedProfileId}`) || 'desc') as 'asc' | 'desc';
       const savedPerPage = Number(localStorage.getItem(`playstation_perPage_${selectedProfileId}`)) || 100;
       const savedGenFilter = localStorage.getItem(`playstation_generationFilter_${selectedProfileId}`) || '';
       setOnlyCompleted(savedOnlyCompleted);
+      setOnlyPlatinum(savedOnlyPlatinum);
       setShowHidden(savedShowHidden);
       setSortBy(savedSortBy);
       setSortOrder(savedSortOrder);
       setItemsPerPage(savedPerPage);
       setGenerationFilter(savedGenFilter);
-      loadGames({ onlyCompleted: savedOnlyCompleted, showHidden: savedShowHidden });
+      loadGames({ onlyCompleted: savedOnlyCompleted, onlyPlatinum: savedOnlyPlatinum, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
       loadBaseTrophySummary();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, generationFilter, searchQuery]);
+
+  // Keep the current page/per-page in the URL so returning from a game
+  // (browser back or the in-app back button) restores the same pagination.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('profileId', selectedProfileId);
+    if (currentPage > 1) params.set('page', String(currentPage));
+    else params.delete('page');
+    if (itemsPerPage !== 100) params.set('perPage', String(itemsPerPage));
+    else params.delete('perPage');
+
+    const next = params.toString();
+    if (next !== searchParams.toString()) {
+      router.replace(`/playstation${next ? `?${next}` : ''}`, { scroll: false });
+    }
+  }, [currentPage, itemsPerPage, selectedProfileId, searchParams, router]);
 
   // Reload when toggle changes
   const toggleReloadRef = useRef(false);
@@ -184,9 +229,9 @@ function PlayStationPageContent() {
       return;
     }
     if (selectedProfileId) {
-      loadGames({ onlyCompleted, showHidden });
+      loadGames({ onlyCompleted, onlyPlatinum, showHidden });
     }
-  }, [onlyCompleted, showHidden]);
+  }, [onlyCompleted, onlyPlatinum, showHidden]);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -246,6 +291,7 @@ function PlayStationPageContent() {
       setSyncPollInterval(null);
     }
     setSelectedProfileId(profileId);
+    setCurrentPage(1);
     router.push(`/playstation?profileId=${profileId}`, { scroll: false });
   };
 
@@ -354,7 +400,7 @@ function PlayStationPageContent() {
     }
   };
 
-  const loadGames = async (overrides?: { page?: number; perPage?: number; onlyCompleted?: boolean; showHidden?: boolean }) => {
+  const loadGames = async (overrides?: { page?: number; perPage?: number; onlyCompleted?: boolean; onlyPlatinum?: boolean; showHidden?: boolean }) => {
     if (!selectedProfileId) return;
     setLoading(true);
     setError('');
@@ -362,6 +408,7 @@ function PlayStationPageContent() {
     const page = overrides?.page ?? currentPage;
     const perPage = overrides?.perPage ?? itemsPerPage;
     const effectiveOnlyCompleted = overrides?.onlyCompleted ?? onlyCompleted;
+    const effectiveOnlyPlatinum = overrides?.onlyPlatinum ?? onlyPlatinum;
     const effectiveShowHidden = overrides?.showHidden ?? showHidden;
 
     try {
@@ -374,6 +421,7 @@ function PlayStationPageContent() {
         sortOrder,
       });
       if (effectiveOnlyCompleted) params.append('onlyCompleted', 'true');
+      if (effectiveOnlyPlatinum) params.append('onlyPlatinum', 'true');
       if (!effectiveShowHidden) params.append('excludeHidden', 'true');
       if (generationFilter) params.append('device', generationFilter);
       if (searchQuery) params.append('search', searchQuery);
@@ -448,10 +496,10 @@ function PlayStationPageContent() {
         {/* Sync Progress Banner */}
         {selectedProfileId && syncStatus?.current && (
           <div className="mb-4 p-3 bg-blue-900/20 border border-blue-500/30 rounded">
-            <div className="flex items-center justify-between text-sm mb-2">
-              <span className="text-blue-400 font-medium">{syncStatus.current.message}</span>
-              <div className="flex items-center gap-3">
-                <span className="text-blue-400 font-bold">{syncStatus.current.progress}%</span>
+            <div className="mb-2 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <span className="min-w-0 break-words text-blue-400 font-medium">{syncStatus.current.message}</span>
+              <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
+                <span className="whitespace-nowrap text-blue-400 font-bold">{syncStatus.current.progress}%</span>
                 <button
                   onClick={cancelSync}
                   className="text-sm px-3 py-1.5 bg-red-600/20 hover:bg-red-600/40 border border-red-500/50 rounded text-red-400 transition font-medium"
@@ -489,7 +537,7 @@ function PlayStationPageContent() {
                     label="Platinum"
                     icon={<TrophyIcon grade="platinum" size={14} />}
                     value={baseTrophySummary.totalPlatinum}
-                    valueClassName="text-white"
+                    valueClassName="text-[var(--playstation-accent)]"
                   />
                 )}
                 {baseTrophySummary.totalGold > 0 && (
@@ -498,7 +546,7 @@ function PlayStationPageContent() {
                     label="Gold"
                     icon={<TrophyIcon grade="gold" size={14} />}
                     value={baseTrophySummary.totalGold}
-                    valueClassName="text-white"
+                    valueClassName="text-[var(--playstation-accent)]"
                   />
                 )}
                 {baseTrophySummary.totalSilver > 0 && (
@@ -507,7 +555,7 @@ function PlayStationPageContent() {
                     label="Silver"
                     icon={<TrophyIcon grade="silver" size={14} />}
                     value={baseTrophySummary.totalSilver}
-                    valueClassName="text-white"
+                    valueClassName="text-[var(--playstation-accent)]"
                   />
                 )}
                 {baseTrophySummary.totalBronze > 0 && (
@@ -516,7 +564,7 @@ function PlayStationPageContent() {
                     label="Bronze"
                     icon={<TrophyIcon grade="bronze" size={14} />}
                     value={baseTrophySummary.totalBronze}
-                    valueClassName="text-white"
+                    valueClassName="text-[var(--playstation-accent)]"
                   />
                 )}
               </>
@@ -554,7 +602,25 @@ function PlayStationPageContent() {
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           onlyCompleted={onlyCompleted}
-          onOnlyCompletedChange={(next) => { setOnlyCompleted(next); if (selectedProfileId) localStorage.setItem(`playstation_onlyCompleted_${selectedProfileId}`, String(next)); }}
+          onOnlyCompletedChange={(next) => {
+            setOnlyCompleted(next);
+            if (next) setOnlyPlatinum(false);
+            if (selectedProfileId) {
+              localStorage.setItem(`playstation_onlyCompleted_${selectedProfileId}`, String(next));
+              if (next) localStorage.setItem(`playstation_onlyPlatinum_${selectedProfileId}`, 'false');
+            }
+          }}
+          secondaryFilterLabel="Platinum Only"
+          secondaryFilter={onlyPlatinum}
+          onSecondaryFilterChange={(next) => {
+            setOnlyPlatinum(next);
+            if (next) setOnlyCompleted(false);
+            if (selectedProfileId) {
+              localStorage.setItem(`playstation_onlyPlatinum_${selectedProfileId}`, String(next));
+              if (next) localStorage.setItem(`playstation_onlyCompleted_${selectedProfileId}`, 'false');
+            }
+          }}
+          secondaryFilterTitle="Games where the Platinum trophy has been earned."
           showHidden={showHidden}
           onShowHiddenChange={(next) => { setShowHidden(next); if (selectedProfileId) localStorage.setItem(`playstation_showHidden_${selectedProfileId}`, String(next)); }}
           showHiddenTitle="Show games you have manually hidden."
@@ -649,9 +715,11 @@ function PlayStationPageContent() {
           loading={loading}
           viewMode={viewMode}
           emptyMessage={
-            onlyCompleted
-              ? 'No 100% completed PlayStation games yet.'
-              : 'No PlayStation games found. Try syncing your profile.'
+            onlyPlatinum
+              ? 'No Platinum PlayStation games yet.'
+              : onlyCompleted
+                ? 'No 100% completed PlayStation games yet.'
+                : 'No PlayStation games found. Try syncing your profile.'
           }
           onGamesUpdated={() => setReloadTrigger((r) => r + 1)}
         />

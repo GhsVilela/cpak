@@ -51,6 +51,8 @@ const mockAchievements = [
     trophyGrade: 'platinum',
     isHidden: false,
     gamerscore: null,
+    globalPercent: 2.9,
+    rarityCategory: 'Ultra Rare',
   },
   {
     _id: 'ach-2',
@@ -62,6 +64,8 @@ const mockAchievements = [
     trophyGrade: 'gold',
     isHidden: true,
     gamerscore: null,
+    globalPercent: 8.2,
+    rarityCategory: 'Very Rare',
   },
   {
     _id: 'ach-3',
@@ -73,6 +77,8 @@ const mockAchievements = [
     trophyGrade: 'bronze',
     isHidden: false,
     gamerscore: null,
+    globalPercent: 15.4,
+    rarityCategory: 'Rare',
   },
 ];
 
@@ -127,6 +133,29 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
           document.body.firstChild,
       ).toBeTruthy();
     }, { timeout: 3000 });
+  });
+
+  it('shows PlayStation trophy rarity percentage and category', async () => {
+    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    await waitFor(() => {
+      expect(screen.getByText('2.9%')).toBeTruthy();
+    }, { timeout: 3000 });
+
+    const ultraRareText = screen.getByText('2.9%').closest('p')?.textContent ?? '';
+    expect(ultraRareText).toContain('2.9% of players unlocked this · Ultra Rare');
+    expect(screen.getByText('2.9%').className).toContain('font-extrabold');
+    expect(screen.getByText('2.9%').className).toContain('text-yellow-300');
+
+    const veryRareText = screen.getByText('8.2%').closest('p')?.textContent ?? '';
+    expect(veryRareText).toContain('8.2% of players unlocked this · Very Rare');
+    expect(screen.getByText('8.2%').className).toContain('font-bold');
+    expect(screen.getByText('8.2%').className).toContain('text-yellow-400');
+
+    const rareText = screen.getByText('15.4%').closest('p')?.textContent ?? '';
+    expect(rareText).toContain('15.4% of players unlocked this · Rare');
+    expect(screen.getByText('15.4%').className).toContain('font-semibold');
+    expect(screen.getByText('15.4%').className).toContain('text-yellow-400/60');
   });
 
   it('shows locked trophies section', async () => {
@@ -313,5 +342,131 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       expect(screen.queryByText('Base Trophy')).toBeTruthy();
     });
     expect(screen.queryByText('DLC Trophy')).toBeNull();
+  });
+
+  it('expands the only trophy category by default', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve({ ...mockGame, hasAchievementGroups: true });
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'g1', achievementId: '0', name: 'Base Trophy', trophyGrade: 'bronze', unlockedAt: '2026-01-01T00:00:00Z', groupId: 'default', groupName: 'Base Game', groupOrder: 0 },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+
+    const groupButton = (await screen.findByText('Base Game')).closest('button');
+    expect(groupButton).not.toBeNull();
+    expect(groupButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Base Trophy')).toBeInTheDocument();
+  });
+
+  it('keeps long category names on one truncated line', async () => {
+    const longGroupName = 'The Complete Collection — Expansion Pack II: Lost Chapters';
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve({ ...mockGame, hasAchievementGroups: true });
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'long-1', achievementId: '0', name: 'Base Trophy', trophyGrade: 'bronze', unlockedAt: '2026-01-01T00:00:00Z', groupId: 'default', groupName: 'Base Game', groupOrder: 0 },
+          { _id: 'long-2', achievementId: '100', name: 'DLC Trophy', trophyGrade: 'silver', unlockedAt: null, groupId: '001', groupName: longGroupName, groupOrder: 1 },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+
+    const name = await screen.findByText(longGroupName);
+    expect(name).toBeInTheDocument();
+    expect(name).toHaveAttribute('title', longGroupName);
+    expect(name.className).toContain('truncate');
+    expect(name.className).not.toContain('break-words');
+  });
+
+  it('shows trophy counts on every group and zeroed Platinum when the category defines one', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve({ ...mockGame, hasAchievementGroups: true });
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'p1', achievementId: '0', name: 'Platinum Trophy', trophyGrade: 'platinum', unlockedAt: null, groupId: 'default', groupName: 'Base Game', groupOrder: 0 },
+          { _id: 'p2', achievementId: '1', name: 'Base Gold', trophyGrade: 'gold', unlockedAt: null, groupId: 'default', groupName: 'Base Game', groupOrder: 0 },
+          { _id: 'p3', achievementId: '100', name: 'DLC Silver', trophyGrade: 'silver', unlockedAt: '2026-02-01T00:00:00Z', groupId: '001', groupName: 'New Game+', groupOrder: 1 },
+          { _id: 'p4', achievementId: '101', name: 'DLC Bronze', trophyGrade: 'bronze', unlockedAt: null, groupId: '001', groupName: 'New Game+', groupOrder: 1 },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Base Game')).toBeInTheDocument();
+      expect(screen.getByText('New Game+')).toBeInTheDocument();
+    });
+
+    const baseGroupButton = screen.getByText('Base Game').closest('button');
+    const dlcGroupButton = screen.getByText('New Game+').closest('button');
+    expect(baseGroupButton).not.toBeNull();
+    expect(dlcGroupButton).not.toBeNull();
+
+    // Base game defines a Platinum, so its label shows the trophy icon at 0.
+    expect(within(baseGroupButton!).queryByLabelText('Platinum trophy earned')).toBeNull();
+    expect(within(baseGroupButton!).getByTestId('trophy-counts')).toBeInTheDocument();
+    expect(within(baseGroupButton!).getByLabelText('Platinum trophy')).toBeInTheDocument();
+    expect(within(baseGroupButton!).getByTitle('0 platinum trophies')).toBeInTheDocument();
+    expect(within(baseGroupButton!).getByTitle('0 gold trophies')).toBeInTheDocument();
+
+    // DLC groups get their own breakdown without a Platinum entry.
+    expect(within(dlcGroupButton!).getByTestId('trophy-counts')).toBeInTheDocument();
+    expect(within(dlcGroupButton!).queryByLabelText('Platinum trophy')).toBeNull();
+    expect(within(dlcGroupButton!).getByLabelText('Silver trophy')).toBeInTheDocument();
+    expect(within(dlcGroupButton!).getByLabelText('Bronze trophy')).toBeInTheDocument();
+    expect(within(dlcGroupButton!).getByTitle('1 silver trophy')).toBeInTheDocument();
+    expect(within(dlcGroupButton!).getByTitle('0 bronze trophies')).toBeInTheDocument();
+  });
+
+  it('shows the unlocked Platinum trophy before achievements unlocked at the same time', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve({ ...mockGame, hasAchievementGroups: true });
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 's1', achievementId: '1', name: 'Finale', trophyGrade: 'gold', unlockedAt: '2026-01-01T00:00:00Z', groupId: 'default', groupName: 'Base Game', groupOrder: 0 },
+          { _id: 's2', achievementId: '0', name: 'Platinum Trophy', trophyGrade: 'platinum', unlockedAt: '2026-01-01T00:00:00Z', groupId: 'default', groupName: 'Base Game', groupOrder: 0 },
+          { _id: 's3', achievementId: '100', name: 'DLC Trophy', trophyGrade: 'silver', unlockedAt: null, groupId: '001', groupName: 'New Game+', groupOrder: 1 },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { fireEvent } = await import('@testing-library/react');
+    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Base Game')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Base Game'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Platinum Trophy')).toBeInTheDocument();
+    });
+
+    const platinum = screen.getByText('Platinum Trophy');
+    const finale = screen.getByText('Finale');
+    expect(platinum.compareDocumentPosition(finale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

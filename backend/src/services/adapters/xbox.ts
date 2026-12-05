@@ -12,6 +12,7 @@ import { AdaptiveThrottler } from '../adaptiveThrottler.js';
 import { AdaptiveConcurrencyController } from '../adaptiveConcurrencyController.js';
 import { SYNC_DEFAULTS } from '../syncDefaults.js';
 import type { SteamGridDBAdapter } from './steamgriddb.js';
+import type { SyncProgressTracker } from '../syncProgress.js';
 
 // ---------------------------------------------------------------------------
 // Microsoft Store search — rate-limit / anti-bot protection
@@ -89,6 +90,18 @@ export interface XboxTitleHistory {
    * 0 unlocked (stale/cached data), we preserve the game rather than deleting it.
    */
   inEarnedScan?: boolean;
+  /** True when Xbox has awarded the game Mythic status. */
+  isMythic?: boolean;
+  /**
+   * True when Xbox exposes a BaseGame achievement group. TitleHub reports this
+   * as `baseGameCount`, which is a 0/1 group-presence flag — not the number of
+   * achievements in the group.
+   */
+  hasBaseGameGroup?: boolean;
+  /** True when every base game achievement has been unlocked. */
+  baseGameCompleted?: boolean;
+  /** True when Xbox exposes achievement groups (base game + add-ons) for this title. */
+  hasAchievementGroups?: boolean;
 }
 
 export interface XboxAchievement {
@@ -109,9 +122,126 @@ export interface XboxAchievement {
    *   No authentication required for this endpoint.
    */
   iconUrl?: string;
+  /** Global unlock percentage (Xbox One/Series only). */
+  globalPercent?: number;
+  /** Platform-provided rarity label ("Rare" / "Common"). */
   rarityCategory?: string;
   /** Gamerscore value for this individual achievement */
   gamerscore?: number;
+  /** Achievement group identifier ('base' for the original game, 'addon' for DLC/updates). */
+  groupId?: string;
+  /** Human-readable group name shown on the game page. */
+  groupName?: string;
+  /** Display order of the group (base game first). */
+  groupOrder?: number;
+}
+
+/** Per-title Mythic metadata returned by the TitleHub API. */
+export interface XboxTitleHubMeta {
+  isMythic?: boolean;
+  /** `baseGameCount` is a 0/1 group-presence flag, not an achievement count. */
+  hasBaseGameGroup?: boolean;
+  baseGameCompleted?: boolean;
+  /** Number of achievements the user has earned for this title. */
+  currentAchievements?: number;
+  /** Total achievements in the title's catalog (used to plan icon work). */
+  totalAchievements?: number;
+}
+
+/** Aggregate Mythic / achievement stats returned by the TitleHub API. */
+export interface XboxAchievementSummary {
+  mythicsUnlocked?: number;
+  totalAchievementsUnlocked?: number;
+  totalRareAchievementsUnlocked?: number;
+}
+
+export interface XboxTitleHubData {
+  devicesMap: Map<string, string[]>;
+  titleMeta: Map<string, XboxTitleHubMeta>;
+  achievementSummary?: XboxAchievementSummary;
+}
+
+interface XboxAchievementGroup {
+  groupType?: string;
+  groupName?: string;
+  achievementIds?: string[];
+  unlockedAchievementIds?: string[];
+  isComplete?: boolean;
+  completedTime?: string | null;
+  gamerscore?: number;
+}
+
+/**
+ * Normalise the `groups` payload returned by the achievements service.
+ * The service has been observed returning either an object keyed by group id
+ * or an array of group objects with an `id` field.
+ */
+function normalizeAchievementGroups(input: unknown): Record<string, XboxAchievementGroup> | undefined {
+  if (!input) return undefined;
+
+  if (Array.isArray(input)) {
+    const map: Record<string, XboxAchievementGroup> = {};
+    input.forEach((group, index) => {
+      if (!group || typeof group !== 'object') return;
+      const value = group as XboxAchievementGroup & { id?: string; groupId?: string };
+      const id = String(value.groupId ?? value.id ?? value.groupType ?? index);
+      map[id] = value;
+    });
+    return Object.keys(map).length > 0 ? map : undefined;
+  }
+
+  if (typeof input === 'object') {
+    const map = input as Record<string, XboxAchievementGroup>;
+    return Object.keys(map).length > 0 ? map : undefined;
+  }
+
+  return undefined;
+}
+
+/**
+ * Pull group metadata out of an achievements-service response. Contract 6
+ * returns a `completion` array whose first entry holds a `groups` map; older
+ * responses may expose `groups` directly.
+ */
+function extractAchievementGroups(payload: any): Record<string, XboxAchievementGroup> | undefined {
+  if (!payload) return undefined;
+
+  if (Array.isArray(payload.completion)) {
+    for (const entry of payload.completion) {
+      const groups = normalizeAchievementGroups(entry?.groups);
+      if (groups) return groups;
+    }
+  } else if (payload.completion && typeof payload.completion === 'object') {
+    const groups =
+      normalizeAchievementGroups(payload.completion.groups) ??
+      normalizeAchievementGroups(payload.completion);
+    if (groups) return groups;
+  }
+
+  return normalizeAchievementGroups(payload.groups);
+}
+
+function toFiniteNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** Accept booleans and the 0/1 numeric flags the Xbox APIs sometimes return. */
+function toBoolean(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  return undefined;
+}
+
+function normalizeAchievementSummary(input: any): XboxAchievementSummary | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const summary: XboxAchievementSummary = {
+    mythicsUnlocked: toFiniteNumber(input.mythicsUnlocked),
+    totalAchievementsUnlocked: toFiniteNumber(input.totalAchievementsUnlocked),
+    totalRareAchievementsUnlocked: toFiniteNumber(input.totalRareAchievementsUnlocked),
+  };
+  return Object.values(summary).some((value) => value !== undefined) ? summary : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +495,10 @@ export class XboxAdapter {
       largeBoxArt?: string;
       /** v1: actual last played timestamp; absent in v2 (v2 uses lastUnlock) */
       lastPlayed?: string;
+      /** Mythic metadata (may be present on newer responses). */
+      isMythic?: boolean | number;
+      baseGameCount?: number;
+      baseGameCompleted?: boolean | number;
     };
     type TitleHistoryResponse = {
       titles: RawTitle[];
@@ -858,6 +992,16 @@ export class XboxAdapter {
         // GS4 all-earned-achievements endpoint scan (meaning the user genuinely has
         // at least one unlocked achievement for this title per that authoritative source).
         inEarnedScan: earnedScanSet.has(String(title.titleId)),
+        // `baseGameCompleted` is the authoritative Mythic-earned flag. `isMythic`
+        // marks a title as Mythic-capable on some responses, so only use it as a
+        // fallback when the newer field is unavailable. TitleHub returns these
+        // as numeric 0/1 flags in some responses, so normalise both forms.
+        isMythic: toBoolean(title.baseGameCompleted) ?? toBoolean(title.isMythic),
+        hasBaseGameGroup:
+          typeof title.baseGameCount === 'number' ? title.baseGameCount > 0 : undefined,
+        baseGameCompleted: toBoolean(title.baseGameCompleted),
+        hasAchievementGroups:
+          typeof title.baseGameCount === 'number' ? title.baseGameCount > 0 : undefined,
       });
     }
 
@@ -870,18 +1014,41 @@ export class XboxAdapter {
    * Returns a Map of titleId → devices[] (e.g. ["PC", "XboxSeries"] for Play Anywhere games).
    * This is the only API that exposes multi-platform classification for a title.
    */
-  async getTitleHubDevices(
+  async getTitleHubData(
     xuid: string,
     xstsToken: string,
     userHash: string,
-  ): Promise<Map<string, string[]>> {
+  ): Promise<XboxTitleHubData> {
     const devicesMap = new Map<string, string[]>();
-    const baseUrl = `https://titlehub.xboxlive.com/users/xuid(${xuid})/titles/titlehistory/decoration/detail`;
+    const titleMeta = new Map<string, XboxTitleHubMeta>();
+    let achievementSummary: XboxAchievementSummary | undefined;
+    let earnedMythicsFromTitles = 0;
+    // Mythic fields are returned with the `achievement` decoration. Keep `detail`
+    // for devices and request both so the summary/per-title flags are present.
+    const baseUrl = `https://titlehub.xboxlive.com/users/xuid(${xuid})/titles/titlehistory/decoration/detail,achievement`;
 
-    type TitleHubTitle = { titleId: string | number; devices?: string[] };
+    /**
+     * TitleHub places the Mythic metadata either on the title itself or inside
+     * its `achievement` block, depending on the response version. Accept both.
+     */
+    type TitleHubAchievement = {
+      isMythic?: boolean | number;
+      baseGameCount?: number;
+      baseGameCompleted?: boolean | number;
+      currentAchievements?: number | string;
+      totalAchievements?: number | string;
+      achievementSummary?: XboxAchievementSummary;
+    };
+    type TitleHubTitle = TitleHubAchievement & {
+      titleId: string | number;
+      devices?: string[];
+      achievement?: TitleHubAchievement;
+    };
     type TitleHubResponse = {
       titles?: TitleHubTitle[];
       pagingInfo?: { continuationToken?: string };
+      achievementSummary?: XboxAchievementSummary;
+      achievementsSummary?: XboxAchievementSummary;
     };
 
     try {
@@ -900,30 +1067,112 @@ export class XboxAdapter {
               });
               return response.data;
             } catch (error) {
-              logger.warn({ error, xuid }, 'TitleHub devices fetch failed');
+              logger.warn({ error, xuid }, 'TitleHub data fetch failed');
               return undefined;
             }
           },
-          `titlehub-devices:${xuid}:${continuationToken ?? '0'}`,
+          `titlehub-data:${xuid}:${continuationToken ?? '0'}`,
         );
 
-        if (!result?.titles) break;
+        if (!result) break;
+
+        // The summary may be returned at the top level; some responses also
+        // echo it per title. Prefer the first complete summary we see.
+        if (!achievementSummary) {
+          achievementSummary =
+            normalizeAchievementSummary(result.achievementSummary) ??
+            normalizeAchievementSummary(result.achievementsSummary);
+        }
+
+        if (!result.titles) break;
 
         for (const title of result.titles) {
+          const titleId = String(title.titleId);
+
           if (title.devices && title.devices.length > 0) {
-            devicesMap.set(String(title.titleId), title.devices);
+            devicesMap.set(titleId, title.devices);
+          }
+
+          const achievementBlock =
+            title.achievement && typeof title.achievement === 'object'
+              ? title.achievement
+              : undefined;
+          // Prefer the nested achievement block, then fall back to top-level
+          // fields for responses that expose them directly on the title.
+          const sources = [achievementBlock, title].filter(
+            (source): source is TitleHubAchievement => !!source,
+          );
+
+          const readBoolean = (key: 'isMythic' | 'baseGameCompleted') =>
+            toBoolean(sources.find((source) => source[key] !== undefined)?.[key]);
+          const readNumber = (key: 'baseGameCount' | 'currentAchievements' | 'totalAchievements') =>
+            toFiniteNumber(sources.find((source) => source[key] !== undefined)?.[key]);
+
+          const meta: XboxTitleHubMeta = {};
+          const isMythic = readBoolean('isMythic');
+          const baseGameCount = readNumber('baseGameCount');
+          const baseGameCompleted = readBoolean('baseGameCompleted');
+          const currentAchievements = readNumber('currentAchievements');
+          const totalAchievements = readNumber('totalAchievements');
+
+          if (isMythic !== undefined) meta.isMythic = isMythic;
+          if (baseGameCount !== undefined) meta.hasBaseGameGroup = baseGameCount > 0;
+          if (baseGameCompleted !== undefined) meta.baseGameCompleted = baseGameCompleted;
+          if (currentAchievements !== undefined) meta.currentAchievements = currentAchievements;
+          if (totalAchievements !== undefined) meta.totalAchievements = totalAchievements;
+
+          if ((baseGameCompleted ?? isMythic) === true) {
+            earnedMythicsFromTitles++;
+          }
+
+          if (!achievementSummary) {
+            const nestedSummary = sources
+              .map((source) => normalizeAchievementSummary(source.achievementSummary))
+              .find((summary) => summary !== undefined);
+            if (nestedSummary) achievementSummary = nestedSummary;
+          }
+
+          if (Object.keys(meta).length > 0) {
+            titleMeta.set(titleId, meta);
           }
         }
 
         continuationToken = result.pagingInfo?.continuationToken ?? null;
       } while (continuationToken);
 
-      logger.info({ xuid, titlesWithDevices: devicesMap.size }, 'TitleHub devices fetched');
+      // Older/partial responses may omit the aggregate summary. Derive the
+      // Mythic count from the per-title flags so the profile still shows it.
+      if (!achievementSummary && earnedMythicsFromTitles > 0) {
+        achievementSummary = { mythicsUnlocked: earnedMythicsFromTitles };
+      }
+
+      logger.info(
+        {
+          xuid,
+          titlesWithDevices: devicesMap.size,
+          titlesWithMythicMeta: titleMeta.size,
+          earnedMythicsFromTitles,
+          mythicsUnlocked: achievementSummary?.mythicsUnlocked,
+        },
+        'TitleHub data fetched',
+      );
     } catch (error) {
-      logger.warn({ error, xuid }, 'TitleHub devices fetch failed (outer)');
+      logger.warn({ error, xuid }, 'TitleHub data fetch failed (outer)');
     }
 
-    return devicesMap;
+    return { devicesMap, titleMeta, achievementSummary };
+  }
+
+  /**
+   * Backwards-compatible helper used by tests and callers that only need the
+   * device/platform classification map.
+   */
+  async getTitleHubDevices(
+    xuid: string,
+    xstsToken: string,
+    userHash: string,
+  ): Promise<Map<string, string[]>> {
+    return (await this.getTitleHubData(xuid, xstsToken, userHash)).devicesMap;
   }
 
   /**
@@ -937,12 +1186,14 @@ export class XboxAdapter {
     userHash: string,
     /** Pass the raw platform string from XboxTitleHistory to select the right schema version */
     platform?: string,
+    /** Optional title metadata (Mythic/base-game support) used for achievement grouping. */
+    title?: Pick<XboxTitleHistory, 'isMythic' | 'hasBaseGameGroup' | 'baseGameCompleted' | 'maxGamerscore'>,
   ): Promise<{ achievements: XboxAchievement[]; totalInCatalog: number; storeProductId?: string }> {
     // Xbox 360 titles use the GS4 achievement system (contract version 1).
-    // Xbox One and later use GS5 (contract version 2).
+    // Xbox One and later use GS5 (contract version 2+).
     // Using v2 for a 360 title returns an error → the title gets silently skipped.
     const isXbox360 = !!platform && platform.toLowerCase().includes('360');
-    const contractVersion = isXbox360 ? '1' : '2';
+    const contractVersion = isXbox360 ? '1' : '6';
     logger.info({ xuid, titleId, platform, isXbox360, contractVersion }, 'Fetching Xbox achievements');
 
     const allAchievements: XboxAchievement[] = [];
@@ -964,7 +1215,14 @@ export class XboxAdapter {
       achievementType: string;
       participationType: string;
       rewards: Array<{ name?: string; description?: string; value?: string; type: string; valueType: string }>;
+      rarity?: {
+        currentCategory?: string;
+        currentPercentage?: number | string;
+      };
+      /** Older/flat rarity shape observed in some responses. */
       rarityCurrentCategory?: string;
+      /** Contract 6+: achievement group ids this achievement belongs to. */
+      groupIds?: string[];
     };
 
     // GS4 (contract v1) – Xbox 360 legacy format
@@ -1016,6 +1274,95 @@ export class XboxAdapter {
         continuationToken?: string;
         totalRecords?: number;
       };
+      /** Contract 6+: per-title achievement groups. */
+      completion?: Array<{ titleId?: string | number; groups?: Record<string, XboxAchievementGroup> }>;
+      groups?: Record<string, XboxAchievementGroup> | XboxAchievementGroup[];
+    };
+
+    /**
+     * Apply BaseGame/add-on grouping to mapped achievements.
+     *
+     * Modern titles expose the exact group membership through contract 6.
+     * Legacy Xbox 360 titles do not expose groups at all, so their catalog is
+     * split by the standard base-game Gamerscore (1000 for retail titles,
+     * 400/200 for arcade titles): the original achievements come first in the
+     * GS4 catalog.
+     */
+    const applyAchievementGroups = (
+      achievements: XboxAchievement[],
+      groups: Record<string, XboxAchievementGroup> | undefined,
+      fallbackMaxGamerscore?: number,
+    ): void => {
+      const setGroup = (achievement: XboxAchievement, isBaseGame: boolean): void => {
+        achievement.groupId = isBaseGame ? 'base' : 'addon';
+        achievement.groupName = isBaseGame ? 'Base Game' : 'DLC / Update';
+        achievement.groupOrder = isBaseGame ? 0 : 1;
+      };
+
+      const applyFallbackByGamerscore = (): void => {
+        if (typeof fallbackMaxGamerscore !== 'number' || fallbackMaxGamerscore <= 0) return;
+
+        // Xbox 360 base lists are always one of the standard Gamerscore caps.
+        // The largest cap that fits the title's total is the base-game target;
+        // anything after that is DLC / a title update.
+        const target =
+          [1000, 400, 200].find((cap) => fallbackMaxGamerscore >= cap) ??
+          fallbackMaxGamerscore;
+
+        let cumulative = 0;
+        let boundary = -1;
+        for (let index = 0; index < achievements.length; index++) {
+          const next = cumulative + (achievements[index].gamerscore ?? 0);
+          if (next > target) break;
+          cumulative = next;
+          boundary = index;
+        }
+        if (boundary < 0) return;
+
+        achievements.forEach((achievement, index) => setGroup(achievement, index <= boundary));
+      };
+
+      const baseEntry = groups
+        ? Object.entries(groups).find(([id, group]) => {
+            const type = (group.groupType ?? '').toLowerCase().replace(/[^a-z]/g, '');
+            const key = id.toLowerCase().replace(/[^a-z]/g, '');
+            return type === 'basegame' || key === 'basegame';
+          })
+        : undefined;
+
+      if (baseEntry) {
+        const [baseId, baseGroup] = baseEntry;
+        const explicitBaseIds = new Set((baseGroup.achievementIds ?? []).map(String));
+        const baseAchievementIds = new Set<string>();
+
+        if (explicitBaseIds.size > 0) {
+          // `achievementIds` is the exact membership used by the Xbox app for
+          // the Mythic progress bar, so it is the source of truth.
+          for (const achievement of achievements) {
+            if (explicitBaseIds.has(achievement.achievementId)) {
+              baseAchievementIds.add(achievement.achievementId);
+            }
+          }
+        } else {
+          // Older responses may only expose `groupIds` on each achievement.
+          for (const achievement of achievements) {
+            const groupIds = ((achievement as any).groupIds as string[] | undefined)?.map(String) ?? [];
+            if (groupIds.includes(baseId)) {
+              baseAchievementIds.add(achievement.achievementId);
+            }
+          }
+        }
+
+        if (baseAchievementIds.size > 0) {
+          for (const achievement of achievements) {
+            setGroup(achievement, baseAchievementIds.has(achievement.achievementId));
+          }
+          return;
+        }
+      }
+
+      // Fallback for responses that do not include usable group metadata.
+      applyFallbackByGamerscore();
     };
 
     // Helper: fetch all pages from a GS4 endpoint and return raw GS4 achievements.
@@ -1147,36 +1494,83 @@ export class XboxAdapter {
       }
 
       logger.debug({ titleId, total: allAchievements.length }, 'GS4 achievements mapped (icons via image.xboxlive.com public CDN)');
+
+      // Xbox 360 titles also participate in Mythic achievements, but the
+      // achievements service does not expose BaseGame groups for legacy
+      // titles. Classify by the standard base-game Gamerscore instead; the GS4
+      // catalog lists the original achievements first.
+      //
+      // The legacy title-history response often reports maxGamerscore=0 even
+      // though the GS4 catalog has the real values, so derive the total from
+      // the catalog when needed.
+      const catalogGamerscore = allAchievements.reduce(
+        (sum, achievement) => sum + (achievement.gamerscore ?? 0),
+        0,
+      );
+      const maxGamerscore = title?.maxGamerscore && title.maxGamerscore > 0
+        ? title.maxGamerscore
+        : catalogGamerscore;
+      applyAchievementGroups(
+        allAchievements,
+        undefined,
+        title?.hasBaseGameGroup ? maxGamerscore : undefined,
+      );
     } else {
-      // GS5 (contract v2) — single endpoint returns full catalog with per-user progress states.
+      // GS5 (contract 6) — single endpoint returns the full catalog with per-user
+      // progress states and (for Mythic-enabled titles) achievement groups.
+      // Fall back to contract 2 when the server rejects the newer contract.
       const gs5BaseUrl = `https://achievements.xboxlive.com/users/xuid(${xuid})/achievements?titleId=${titleId}&maxItems=100`;
       let continuationToken: string | null = null;
+      let gs5ContractVersion: '6' | '2' = '6';
+      let usedLegacyContract = false;
+      let groups: Record<string, XboxAchievementGroup> | undefined;
+
       do {
         const url: string = continuationToken
           ? `${gs5BaseUrl}&continuationToken=${encodeURIComponent(continuationToken)}`
           : gs5BaseUrl;
 
-        const result: AchievementResponse | null = await rateLimiter.executeWithRetry<AchievementResponse | null>(
-          'xbox',
-          async (): Promise<AchievementResponse | null> => {
-            try {
-              const response = await XSAPIClient.get<AchievementResponse>(url, {
-                options: { XSTSToken: xstsToken, userHash, contractVersion },
-              });
-              return response.data;
-            } catch (error) {
-              logger.warn({ error, xuid, titleId, contractVersion }, 'Failed to fetch achievements for Xbox title');
-              if ((error as any)?.statusCode === 403 || (error as any)?.status === 403) {
-                logger.warn({ xuid, titleId }, 'Xbox achievements blocked by privacy settings, skipping title');
-                return null;
-              }
-              throw error;
+        let result: AchievementResponse | null = null;
+        for (;;) {
+          try {
+            result = await rateLimiter.executeWithRetry<AchievementResponse | null>(
+              'xbox',
+              async (): Promise<AchievementResponse | null> => {
+                const response = await XSAPIClient.get<AchievementResponse>(url, {
+                  options: { XSTSToken: xstsToken, userHash, contractVersion: gs5ContractVersion },
+                });
+                return response.data;
+              },
+              `achievements:${xuid}:${titleId}:${gs5ContractVersion}:${continuationToken ?? '0'}`,
+            );
+            break;
+          } catch (error) {
+            const status = (error as any)?.statusCode ?? (error as any)?.status;
+            if (status === 403) {
+              logger.warn({ xuid, titleId }, 'Xbox achievements blocked by privacy settings, skipping title');
+              return { achievements: [], totalInCatalog: 0, storeProductId };
             }
-          },
-          `achievements:${xuid}:${titleId}:${continuationToken ?? '0'}`,
-        );
+
+            if (gs5ContractVersion === '6' && !usedLegacyContract) {
+              logger.info(
+                { xuid, titleId, error: (error as any)?.message ?? String(error) },
+                'Contract 6 achievements unavailable — retrying with contract 2',
+              );
+              gs5ContractVersion = '2';
+              usedLegacyContract = true;
+              continue;
+            }
+
+            logger.warn({ error, xuid, titleId, contractVersion: gs5ContractVersion }, 'Failed to fetch achievements for Xbox title');
+            throw error;
+          }
+        }
 
         if (!result) break;
+
+        if (!groups) {
+          groups = extractAchievementGroups(result);
+        }
 
         for (const raw of result.achievements ?? []) {
           const ach = raw as GS5Achievement;
@@ -1191,6 +1585,14 @@ export class XboxAdapter {
             ? new Date(ach.progression.timeUnlocked)
             : undefined;
           const isUnlocked = ach.progressState === 'Achieved';
+          const rarityPercentRaw = ach.rarity?.currentPercentage;
+          const rarityPercent = rarityPercentRaw == null || rarityPercentRaw === ''
+            ? undefined
+            : Number(String(rarityPercentRaw).replace('%', '').trim());
+          const rawRarityCategory = ach.rarity?.currentCategory ?? ach.rarityCurrentCategory;
+          const rarityCategory = rawRarityCategory && !/^unset$/i.test(rawRarityCategory)
+            ? rawRarityCategory
+            : undefined;
 
           allAchievements.push({
             achievementId: ach.id,
@@ -1201,14 +1603,31 @@ export class XboxAdapter {
             isUnlocked,
             unlockedAt: isUnlocked && unlockedAt ? unlockedAt : undefined,
             iconUrl: iconAsset?.url,
+            globalPercent: rarityPercent !== undefined && Number.isFinite(rarityPercent)
+              ? rarityPercent
+              : undefined,
+            rarityCategory,
             gamerscore: ach.rewards?.find((r) => r.type === 'Gamerscore')
               ? (parseInt(ach.rewards.find((r) => r.type === 'Gamerscore')!.value ?? '0', 10) || undefined)
               : undefined,
-          });
+            groupIds: ach.groupIds,
+          } as XboxAchievement);
         }
 
         continuationToken = result?.pagingInfo?.continuationToken ?? null;
       } while (continuationToken !== null);
+
+      // Contract 6 sometimes only returns the completion/group block when the
+      // request asks for `possibleOnly=true`. Fetch it explicitly when the game
+      // is known to have a base game group.
+      if (!groups && title?.hasBaseGameGroup) {
+        groups = await this.getAchievementGroupData(xuid, titleId, xstsToken, userHash);
+      }
+
+      // When neither the main response nor the explicit group lookup returned
+      // usable groups, leave the list flat rather than guessing a modern
+      // base-game boundary.
+      applyAchievementGroups(allAchievements, groups);
     }
 
     const totalInCatalog = allAchievements.length;
@@ -1221,6 +1640,41 @@ export class XboxAdapter {
       totalInCatalog,
       storeProductId,
     };
+  }
+
+  /**
+   * Fetch achievement-group metadata for a single title using contract 6.
+   * Used when the main contract-6 achievements response omits the completion
+   * block. `possibleOnly=true` is the request shape confirmed to return groups.
+   */
+  private async getAchievementGroupData(
+    xuid: string,
+    titleId: string,
+    xstsToken: string,
+    userHash: string,
+  ): Promise<Record<string, XboxAchievementGroup> | undefined> {
+    const url = `https://achievements.xboxlive.com/users/xuid(${xuid})/achievements?titleId=${titleId}&possibleOnly=true&maxItems=100`;
+
+    try {
+      const result = await rateLimiter.executeWithRetry<any>(
+        'xbox',
+        async () => {
+          const response = await XSAPIClient.get<any>(url, {
+            options: { XSTSToken: xstsToken, userHash, contractVersion: '6' },
+          });
+          return response.data;
+        },
+        `achievement-groups:${xuid}:${titleId}`,
+      );
+
+      return extractAchievementGroups(result);
+    } catch (error) {
+      logger.debug(
+        { xuid, titleId, error: (error as any)?.message ?? String(error) },
+        'Achievement group metadata unavailable for title',
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -2013,6 +2467,7 @@ export class XboxAdapter {
     titles: XboxTitleHistory[],
     syncOperation: any,
     steamGridDBAdapter: SteamGridDBAdapter | null,
+    progress?: SyncProgressTracker,
   ): Promise<Map<string, { capsuleImagePath?: string; iconImagePath?: string; heroImagePath?: string }>> {
     const concurrencyController = new AdaptiveConcurrencyController(
       syncOperation.adaptiveParams.concurrency,
@@ -2030,9 +2485,74 @@ export class XboxAdapter {
 
     logger.info({ total: eligibleTitles.length, syncOperationId: syncOperation._id }, 'Starting Xbox game image downloads');
 
+    // Pre-flight cache check: only report/download games that are missing at
+    // least one of their standard images. This keeps repeat syncs honest.
+    let titlesToDownload = eligibleTitles;
+    const cachedGameImages = new Map<string, {
+      capsuleImagePath?: string;
+      iconImagePath?: string;
+      heroImagePath?: string;
+    }>();
+
+    if (progress) {
+      const missing: XboxTitleHistory[] = [];
+      logger.info(
+        { total: eligibleTitles.length, syncOperationId: syncOperation._id },
+        'Checking local Xbox game image cache',
+      );
+
+      for (let index = 0; index < eligibleTitles.length; index++) {
+        const title = eligibleTitles[index];
+        const cached = imageStorage.checkCachedGameImages('xbox', title.titleId);
+        if (cached.capsuleImagePath && cached.iconImagePath && cached.heroImagePath) {
+          cachedGameImages.set(title.titleId, cached);
+        } else {
+          missing.push(title);
+        }
+
+        if ((index + 1) % 100 === 0 && index + 1 < eligibleTitles.length) {
+          logger.info(
+            { checked: index + 1, total: eligibleTitles.length, cached: cachedGameImages.size },
+            'Xbox game image cache check progress',
+          );
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      }
+
+      logger.info(
+        {
+          total: eligibleTitles.length,
+          cached: cachedGameImages.size,
+          missing: missing.length,
+          syncOperationId: syncOperation._id,
+        },
+        'Xbox game image cache check complete',
+      );
+
+      titlesToDownload = missing;
+
+      await progress.begin(
+        'game-images',
+        missing.length,
+        missing.length === 0
+          ? 'Game images already up to date'
+          : `Downloading game images... (0/${missing.length})`,
+        { imagesCompleted: cachedGameImages.size },
+      );
+
+      if (missing.length === 0) {
+        await progress.complete('Game images already up to date', {
+          imagesCompleted: eligibleTitles.length,
+        });
+        return new Map(eligibleTitles.map((title) => [title.titleId, cachedGameImages.get(title.titleId)!]));
+      }
+    }
+
+    let imagesCompleted = 0;
+
     const gameImageResults = await Promise.all(
-      eligibleTitles.map((title) =>
-        concurrencyController.execute(async () => {
+      titlesToDownload.map(async (title) => {
+        const result = await concurrencyController.execute(async () => {
           let imagePath: string | undefined;
           let imageSource = 'none';
 
@@ -2337,22 +2857,48 @@ export class XboxAdapter {
           ]);
 
           return { titleId: title.titleId, capsuleImagePath: imagePath, heroImagePath, iconImagePath };
-        }),
-      ),
+        });
+
+        imagesCompleted++;
+        if (progress && (imagesCompleted % 5 === 0 || imagesCompleted === titlesToDownload.length)) {
+          await progress.update(
+            imagesCompleted,
+            `Downloading game images... (${imagesCompleted}/${titlesToDownload.length})`,
+            { imagesCompleted: cachedGameImages.size + imagesCompleted },
+          );
+        }
+
+        return result;
+      }),
     );
 
-    const gameImageMap = new Map(gameImageResults.map((r) => [r.titleId, {
-      capsuleImagePath: r.capsuleImagePath,
-      iconImagePath: r.iconImagePath,
-      heroImagePath: r.heroImagePath,
-    }]));
+    const gameImageMap = new Map<string, {
+      capsuleImagePath?: string;
+      iconImagePath?: string;
+      heroImagePath?: string;
+    }>();
+
+    for (const [titleId, paths] of cachedGameImages) {
+      gameImageMap.set(titleId, paths);
+    }
+    for (const result of gameImageResults) {
+      gameImageMap.set(result.titleId, {
+        capsuleImagePath: result.capsuleImagePath,
+        iconImagePath: result.iconImagePath,
+        heroImagePath: result.heroImagePath,
+      });
+    }
 
     // Update imagesCompleted count on the sync operation
-    const imagesDownloaded = gameImageResults.filter((r) => r.capsuleImagePath).length;
-    await SyncOperation.updateOne(
-      { _id: syncOperation._id },
-      { $set: { imagesCompleted: imagesDownloaded } },
-    );
+    const imagesDownloaded = gameImageResults.filter((r) => r.capsuleImagePath).length + cachedGameImages.size;
+    if (progress) {
+      await progress.complete('Game images ready', { imagesCompleted: imagesDownloaded });
+    } else {
+      await SyncOperation.updateOne(
+        { _id: syncOperation._id },
+        { $set: { imagesCompleted: imagesDownloaded } },
+      );
+    }
 
     logger.info({ total: eligibleTitles.length, imagesDownloaded, skipped, syncOperationId: syncOperation._id }, 'All Xbox game images downloaded');
     return gameImageMap;
@@ -2360,7 +2906,14 @@ export class XboxAdapter {
 
   /**
    * Sync achievements for all titles with adaptive batch/throttle/concurrency control.
-   * Handles: achievement fetching, icon downloads, game stat updates, DB upserts, and cancellation.
+   *
+   * The sync is split into explicit passes:
+   *  1. Fetch every title's achievement catalog (exact work is now known).
+   *  2. Pre-check icon caches, then download only the missing icons.
+   *  3. Save games and achievements.
+   *
+   * This avoids the old behaviour where the icon denominator grew while icons
+   * were already being downloaded, which could make progress move backwards.
    */
   async syncAchievements(
     titles: XboxTitleHistory[],
@@ -2369,6 +2922,8 @@ export class XboxAdapter {
     userHash: string,
     syncOperation: any,
     gameIdToMongoId: Map<string, any>,
+    gameImageMap?: Map<string, { capsuleImagePath?: string; iconImagePath?: string; heroImagePath?: string }>,
+    progress?: SyncProgressTracker,
   ): Promise<number> {
     const { isSyncCancelled } = await import('../syncCancellation.js');
 
@@ -2378,15 +2933,28 @@ export class XboxAdapter {
     const throttler = new AdaptiveThrottler(SYNC_DEFAULTS.DELAY);
     const concurrencyController = new AdaptiveConcurrencyController(SYNC_DEFAULTS.CONCURRENCY, SYNC_DEFAULTS.MAX_CONCURRENCY, SYNC_DEFAULTS.MIN_CONCURRENCY);
 
-    // Separate concurrency limiter for icon downloads within each title.
+    // Separate concurrency limiter for icon downloads.
     // Capped at 5 because modern Xbox icons are 1080p+ (5-10 MB each) and
     // higher concurrency saturates bandwidth, causing timeouts on NAS/server setups.
     const iconLimit = pLimit(Math.min(SYNC_DEFAULTS.CONCURRENCY, 5));
 
+    interface FetchedTitle {
+      title: XboxTitleHistory;
+      achievements: XboxAchievement[];
+      totalInCatalog: number;
+      storeProductId?: string;
+    }
+
+    const fetchedTitles: FetchedTitle[] = [];
     let achievementsSynced = 0;
     let titlesProcessed = 0;
+    let plannedAchievements = 0;
 
     logger.info({ startBatchSize: SYNC_DEFAULTS.BATCH_SIZE, maxBatchSize: SYNC_DEFAULTS.MAX_BATCH_SIZE, startConcurrency: SYNC_DEFAULTS.CONCURRENCY, maxConcurrency: SYNC_DEFAULTS.MAX_CONCURRENCY, syncOperationId: syncOperation._id }, 'Xbox adaptive controllers initialized for achievement sync');
+
+    // -----------------------------------------------------------------------
+    // Pass 1: fetch every title's achievement catalog.
+    // -----------------------------------------------------------------------
 
     for (let batchOffset = 0; batchOffset < titles.length;) {
       if (isSyncCancelled(syncOperation._id.toString())) {
@@ -2408,7 +2976,7 @@ export class XboxAdapter {
           let achievementsTotalInCatalog: number;
           let achievementStoreProductId: string | undefined;
           try {
-            const result = await this.getAchievements(xuid, title.titleId, xstsToken, userHash, title.platform);
+            const result = await this.getAchievements(xuid, title.titleId, xstsToken, userHash, title.platform, title);
             achievements = result.achievements;
             achievementsTotalInCatalog = result.totalInCatalog;
             achievementStoreProductId = result.storeProductId;
@@ -2418,6 +2986,7 @@ export class XboxAdapter {
               const gId = gameIdToMongoId.get(title.titleId);
               if (gId) await Game.deleteOne({ _id: gId }).catch(() => {});
             }
+            titlesProcessed++;
             return;
           }
 
@@ -2428,10 +2997,6 @@ export class XboxAdapter {
           );
 
           const gameMongoId = gameIdToMongoId.get(title.titleId);
-          if (!gameMongoId) {
-            logger.warn({ titleId: title.titleId }, 'Xbox game not found after upsert, skipping achievements');
-            return;
-          }
 
           if (achievements.length === 0) {
             if (title.inEarnedScan) {
@@ -2441,11 +3006,13 @@ export class XboxAdapter {
               );
               return;
             }
-            logger.info(
-              { titleId: title.titleId, name: title.name },
-              'Removing game — per-title achievements API returned 0 achievements',
-            );
-            await Game.deleteOne({ _id: gameMongoId });
+            if (gameMongoId) {
+              logger.info(
+                { titleId: title.titleId, name: title.name },
+                'Removing game — per-title achievements API returned 0 achievements',
+              );
+              await Game.deleteOne({ _id: gameMongoId });
+            }
             return;
           }
 
@@ -2460,15 +3027,295 @@ export class XboxAdapter {
               );
               return;
             }
-            logger.info(
-              { titleId: title.titleId, name: title.name, totalInCatalog: realTotal },
-              'Removing game — achievements API confirms 0 earned achievements',
-            );
-            await Game.deleteOne({ _id: gameMongoId });
+            if (gameMongoId) {
+              logger.info(
+                { titleId: title.titleId, name: title.name, totalInCatalog: realTotal },
+                'Removing game — achievements API confirms 0 earned achievements',
+              );
+              await Game.deleteOne({ _id: gameMongoId });
+            }
             return;
           }
 
-          const realCompletionPercent = Math.round((unlockedCount / realTotal) * 100);
+          plannedAchievements += realTotal;
+          fetchedTitles.push({
+            title,
+            achievements,
+            totalInCatalog: realTotal,
+            storeProductId: achievementStoreProductId,
+          });
+
+          // Titles finish concurrently, so keep the legacy counter monotonic.
+          syncOperation.gamesProcessed = Math.max(syncOperation.gamesProcessed ?? 0, titlesProcessed);
+
+          if (progress && (titlesProcessed % 5 === 0 || titlesProcessed === titles.length)) {
+            await progress.update(
+              titlesProcessed,
+              `Fetching achievement data... (${titlesProcessed}/${titles.length})`,
+              {
+                gamesProcessed: syncOperation.gamesProcessed,
+                totalAchievements: plannedAchievements,
+              },
+            );
+          }
+        }),
+      ));
+
+      const batchDuration = Date.now() - batchStartTime;
+      const batchStats = batchController.getStats();
+      logger.info({
+        batchOffset,
+        batchSize: currentBatchSize,
+        batchDuration,
+        concurrency: concurrencyController.getConcurrency(),
+        avgResponseTime: batchStats.averageResponseTime,
+        total: titles.length,
+        syncOperationId: syncOperation._id,
+      }, 'Xbox achievement fetch batch progress');
+
+      batchController.adjustBatchSize(batchDuration);
+
+      // Keep concurrency in sync — never exceed batch size
+      concurrencyController.capConcurrency(batchController.getBatchSize());
+
+      if (batchOffset + currentBatchSize < titles.length) {
+        await throttler.throttle(batchDuration);
+      }
+
+      batchOffset += currentBatchSize;
+    }
+
+    if (progress) {
+      await progress.complete('Achievement data fetched', {
+        totalGames: fetchedTitles.length,
+        totalAchievements: plannedAchievements,
+        gamesProcessed: titlesProcessed,
+      });
+    }
+
+    syncOperation.totalGames = fetchedTitles.length;
+    syncOperation.totalAchievements = plannedAchievements;
+    await syncOperation.save();
+
+    // -----------------------------------------------------------------------
+    // Pass 2: download achievement icons (after an exact cache pre-check).
+    // -----------------------------------------------------------------------
+
+    if (!isSyncCancelled(syncOperation._id.toString())) {
+      interface IconWork {
+        title: XboxTitleHistory;
+        achievement: XboxAchievement;
+        isXbox360: boolean;
+      }
+
+      const iconWork: IconWork[] = [];
+      const iconMap = new Map<string, string | undefined>();
+      const iconKey = (titleId: string, achievementId: string) => `${titleId}:${achievementId}`;
+
+      logger.info(
+        {
+          totalTitles: fetchedTitles.length,
+          totalAchievements: fetchedTitles.reduce((sum, fetched) => sum + fetched.achievements.length, 0),
+          syncOperationId: syncOperation._id,
+        },
+        'Checking Xbox achievement icon cache',
+      );
+
+      for (const fetched of fetchedTitles) {
+        const isXbox360 = (fetched.title.platform ?? '').toLowerCase().includes('360');
+        const achievementsWithIcons = fetched.achievements.filter((achievement) => !!achievement.iconUrl);
+        if (achievementsWithIcons.length === 0) continue;
+
+        const cachedPaths = imageStorage.checkLocalFiles(
+          'xbox',
+          fetched.title.titleId,
+          achievementsWithIcons.map((achievement) => ({
+            achievementId: achievement.achievementId,
+            imageType: 'icon' as const,
+          })),
+        );
+
+        achievementsWithIcons.forEach((achievement, index) => {
+          const key = iconKey(fetched.title.titleId, achievement.achievementId);
+          const cached = cachedPaths[index];
+          if (cached) {
+            iconMap.set(key, cached);
+          } else {
+            iconWork.push({ title: fetched.title, achievement, isXbox360 });
+          }
+        });
+      }
+
+      const plannedIcons = iconMap.size + iconWork.length;
+      syncOperation.iconDownloadsPending = plannedIcons;
+      syncOperation.iconDownloadsCompleted = iconMap.size;
+
+      logger.info(
+        {
+          totalTitles: fetchedTitles.length,
+          cachedIcons: iconMap.size,
+          missingIcons: iconWork.length,
+          syncOperationId: syncOperation._id,
+        },
+        'Xbox achievement icon cache check complete',
+      );
+
+      if (progress) {
+        await progress.begin(
+          'icons',
+          iconWork.length,
+          iconWork.length === 0
+            ? 'Achievement icons already up to date'
+            : `Downloading achievement icons... (0/${iconWork.length})`,
+          {
+            iconDownloadsPending: plannedIcons,
+            iconDownloadsCompleted: iconMap.size,
+            iconDownloadsFailed: 0,
+          },
+        );
+      }
+
+      if (iconWork.length > 0) {
+        // Xbox Live auth headers for non-360 icon downloads. The CDN may
+        // throttle/block unauthenticated requests from server IPs.
+        const xblIconHeaders: Record<string, string> = {
+          Authorization: `XBL3.0 x=${userHash};${xstsToken}`,
+        };
+        const ICON_CONCURRENCY = Math.min(SYNC_DEFAULTS.CONCURRENCY, 5);
+        const ICON_TIMEOUT_SECS = 120; // 2 minutes per icon
+
+        let iconsCompleted = 0;
+        let iconIndex = 0;
+        const iconResults = await Promise.all(
+          iconWork.map((work) => iconLimit(async () => {
+            // Stagger concurrent requests: 100ms per slot to spread CDN load.
+            const myIndex = iconIndex++;
+            if (myIndex > 0) {
+              await new Promise((r) => setTimeout(r, 100 * (myIndex % ICON_CONCURRENCY)));
+            }
+
+            let iconPath: string | undefined;
+            try {
+              iconPath = work.isXbox360
+                ? await imageStorage.downloadAndStoreViaWget(
+                    work.achievement.iconUrl!, 'xbox', work.title.titleId, work.achievement.achievementId, 'icon',
+                  )
+                : await imageStorage.downloadAndStoreViaWget(
+                    work.achievement.iconUrl!, 'xbox', work.title.titleId, work.achievement.achievementId, 'icon',
+                    xblIconHeaders,
+                    ICON_TIMEOUT_SECS,
+                  );
+              logger.debug({ url: work.achievement.iconUrl, titleId: work.title.titleId, achievementId: work.achievement.achievementId, isXbox360: work.isXbox360 }, 'Xbox achievement icon downloaded');
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              logger.warn({ url: work.achievement.iconUrl, titleId: work.title.titleId, achievementId: work.achievement.achievementId, isXbox360: work.isXbox360, err: msg }, 'Xbox achievement icon download failed');
+              iconPath = imageStorage.checkLocalFile('xbox', work.title.titleId, work.achievement.achievementId, 'icon') || undefined;
+            }
+
+            iconsCompleted++;
+            if (progress && (iconsCompleted % 50 === 0 || iconsCompleted === iconWork.length)) {
+              await progress.update(
+                iconsCompleted,
+                `Downloading achievement icons... (${iconsCompleted}/${iconWork.length})`,
+                {
+                  iconDownloadsCompleted: iconMap.size + iconsCompleted,
+                },
+              );
+            }
+
+            return {
+              key: iconKey(work.title.titleId, work.achievement.achievementId),
+              iconPath,
+            };
+          })),
+        );
+
+        for (const result of iconResults) {
+          iconMap.set(result.key, result.iconPath);
+        }
+
+        if (progress) {
+          await progress.complete('Achievement icons ready', {
+            iconDownloadsPending: plannedIcons,
+            iconDownloadsCompleted: plannedIcons,
+          });
+        }
+      } else if (progress) {
+        await progress.complete('Achievement icons already up to date', {
+          iconDownloadsPending: plannedIcons,
+          iconDownloadsCompleted: plannedIcons,
+        });
+      }
+
+      // ---------------------------------------------------------------------
+      // Pass 3: save games and achievements.
+      // ---------------------------------------------------------------------
+
+      if (progress) {
+        await progress.begin(
+          'saving',
+          fetchedTitles.length,
+          `Saving games and achievements... (0/${fetchedTitles.length})`,
+          { iconDownloadsPending: plannedIcons, iconDownloadsCompleted: plannedIcons },
+        );
+      }
+
+      let savedTitles = 0;
+
+      for (const fetched of fetchedTitles) {
+        if (isSyncCancelled(syncOperation._id.toString())) {
+          logger.info({ syncOperationId: syncOperation._id }, 'Xbox sync cancelled before saving');
+          break;
+        }
+
+        const { title, achievements, totalInCatalog, storeProductId } = fetched;
+        const realTotal = totalInCatalog || achievements.length;
+        const unlockedCount = achievements.filter((a) => a.isUnlocked).length;
+        const realCompletionPercent = Math.round((unlockedCount / realTotal) * 100);
+
+        try {
+          let gameMongoId = gameIdToMongoId.get(title.titleId);
+
+          // The title passed the authoritative achievement check, so create the
+          // library entry now.
+          if (!gameMongoId) {
+            const cleanTitle = title.name
+              .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            const imagePaths = gameImageMap?.get(title.titleId);
+            const createdGame = await Game.findOneAndUpdate(
+              { profileId: syncOperation.profileId, platform: 'xbox', gameId: title.titleId },
+              {
+                $setOnInsert: {
+                  profileId: syncOperation.profileId,
+                  platform: 'xbox',
+                  gameId: title.titleId,
+                  title: cleanTitle,
+                  achievementsTotal: realTotal,
+                  achievementsUnlocked: unlockedCount,
+                  completionPercent: realCompletionPercent,
+                  devices: title.devices,
+                  currentGamerscore: title.currentGamerscore ?? 0,
+                  maxGamerscore: title.maxGamerscore ?? 0,
+                  ...(title.isMythic !== undefined && { isMythic: title.isMythic }),
+                  ...(title.hasBaseGameGroup !== undefined && {
+                    hasAchievementGroups: title.hasBaseGameGroup,
+                  }),
+                  ...(title.lastPlayed !== undefined && { lastPlayed: new Date(title.lastPlayed) }),
+                  lastSyncedAt: new Date(),
+                  ...(imagePaths?.capsuleImagePath && { capsuleImagePath: imagePaths.capsuleImagePath }),
+                  ...(imagePaths?.iconImagePath && { iconImagePath: imagePaths.iconImagePath }),
+                  ...(imagePaths?.heroImagePath && { heroImagePath: imagePaths.heroImagePath }),
+                },
+              },
+              { upsert: true, new: true },
+            );
+            gameMongoId = createdGame._id;
+            gameIdToMongoId.set(title.titleId, gameMongoId);
+            logger.info({ titleId: title.titleId, name: title.name }, 'Created Xbox game after confirming achievements');
+          }
+
           const maxGS = achievements.reduce((s, a) => s + (a.gamerscore ?? 0), 0);
           const currentGS = achievements
             .filter((a) => a.isUnlocked)
@@ -2482,15 +3329,40 @@ export class XboxAdapter {
             gsUpdate.maxGamerscore = maxGS;
             gsUpdate.currentGamerscore = currentGS;
           }
-          await Game.findByIdAndUpdate(gameMongoId, { $set: gsUpdate });
+
+          const baseGameAchievements = achievements.filter((a) => a.groupId === 'base');
+          if (baseGameAchievements.length > 0) {
+            const baseGameUnlocked = baseGameAchievements.filter((a) => a.isUnlocked).length;
+            gsUpdate.baseGameAchievementsTotal = baseGameAchievements.length;
+            gsUpdate.baseGameAchievementsUnlocked = baseGameUnlocked;
+            gsUpdate.hasAchievementGroups = true;
+            // The BaseGame group is the source of truth for Mythic status.
+            // Mythic is permanent, so an incomplete group never clears an
+            // existing earned flag.
+            if (baseGameUnlocked === baseGameAchievements.length) {
+              gsUpdate.isMythic = true;
+            }
+          }
+
+          const gameUpdate: any = { $set: gsUpdate };
+          if (baseGameAchievements.length === 0 && title.hasBaseGameGroup === false) {
+            // Clear stale base-game counters left by older syncs for titles
+            // that no longer expose an achievement group.
+            gsUpdate.hasAchievementGroups = false;
+            gameUpdate.$unset = {
+              baseGameAchievementsTotal: '',
+              baseGameAchievementsUnlocked: '',
+            };
+          }
+          await Game.findByIdAndUpdate(gameMongoId, gameUpdate);
 
           // Authenticated image fallback: use GS5 productId for Emerald lookup
-          if (achievementStoreProductId) {
+          if (storeProductId) {
             const existingGame = await Game.findById(gameMongoId).select('capsuleImagePath').lean();
             if (!existingGame?.capsuleImagePath) {
-              logger.info({ titleId: title.titleId, name: title.name, storeProductId: achievementStoreProductId }, '[IMG P6-auth] No image yet — trying Emerald with GS5 productId');
+              logger.info({ titleId: title.titleId, name: title.name, storeProductId }, '[IMG P6-auth] No image yet — trying Emerald with GS5 productId');
               try {
-                const emeraldUrl = await this.fetchEmeraldImageUrl(achievementStoreProductId);
+                const emeraldUrl = await this.fetchEmeraldImageUrl(storeProductId);
                 if (emeraldUrl) {
                   const emeraldPath = await imageStorage.downloadAndStore(
                     emeraldUrl, 'xbox', title.titleId, 'game', 'grid',
@@ -2498,18 +3370,18 @@ export class XboxAdapter {
                   if (emeraldPath) {
                     await Game.findByIdAndUpdate(gameMongoId, { $set: { capsuleImagePath: emeraldPath } });
                     logger.info(
-                      { titleId: title.titleId, name: title.name, storeProductId: achievementStoreProductId, capsuleImagePath: emeraldPath },
+                      { titleId: title.titleId, name: title.name, storeProductId, capsuleImagePath: emeraldPath },
                       '[IMG P6-auth] Image fetched from Emerald via authenticated GS5 productId',
                     );
                   } else {
                     logger.warn({ titleId: title.titleId, name: title.name, emeraldUrl }, '[IMG P6-auth] Emerald image download returned no path');
                   }
                 } else {
-                  logger.warn({ titleId: title.titleId, name: title.name, storeProductId: achievementStoreProductId }, '[IMG P6-auth] Emerald returned no URL for GS5 productId');
+                  logger.warn({ titleId: title.titleId, name: title.name, storeProductId }, '[IMG P6-auth] Emerald returned no URL for GS5 productId');
                 }
               } catch (err) {
                 logger.warn(
-                  { titleId: title.titleId, name: title.name, storeProductId: achievementStoreProductId, err: String(err) },
+                  { titleId: title.titleId, name: title.name, storeProductId, err: String(err) },
                   '[IMG P6-auth] Emerald authenticated fallback threw',
                 );
               }
@@ -2520,88 +3392,9 @@ export class XboxAdapter {
             logger.debug({ titleId: title.titleId, name: title.name }, '[IMG P6-auth] Skipped — no GS5 productId available (Xbox 360 title or GS5 achievement response was empty)');
           }
 
-          syncOperation.totalAchievements += realTotal;
-          syncOperation.iconDownloadsPending += realTotal;
-          await SyncOperation.findByIdAndUpdate(syncOperation._id, {
-            totalAchievements: syncOperation.totalAchievements,
-            iconDownloadsPending: syncOperation.iconDownloadsPending,
-          });
-
-          const isXbox360Title = (title.platform ?? '').toLowerCase().includes('360');
-
-          if (isXbox360Title) {
-            logger.debug({ titleId: title.titleId, name: title.name, achievementCount: achievements.length }, 'GS4 title — icon URLs generated from public CDN, downloading below');
-          }
-
-          // Build Xbox Live auth headers for non-360 icon downloads.
-          // The images-eds-ssl.xboxlive.com CDN may throttle/block unauthenticated
-          // requests from server IPs; passing the XBL3.0 token prevents timeouts.
-          const xblIconHeaders: Record<string, string> = {
-            Authorization: `XBL3.0 x=${userHash};${xstsToken}`,
-          };
-
-          // Download achievement icons concurrently with staggered starts
-          // to avoid overwhelming the Xbox CDN (images-eds-ssl.xboxlive.com).
-          // All Xbox icons (360 and modern) use wget — it streams directly to disk
-          // which is far better for modern 1080p+ images (5-10 MB each) than
-          // buffering in Node.js memory via fetch.
-          const ICON_CONCURRENCY = Math.min(SYNC_DEFAULTS.CONCURRENCY, 5);
-          const ICON_TIMEOUT_SECS = 120; // 2 minutes per icon
-          let iconIndex = 0;
-          const iconPromises = achievements.map((ach) =>
-            iconLimit(async () => {
-              // Stagger concurrent requests: 100ms per slot to spread CDN load
-              const myIndex = iconIndex++;
-              if (myIndex > 0) {
-                await new Promise((r) => setTimeout(r, 100 * (myIndex % ICON_CONCURRENCY)));
-              }
-              let iconPath: string | undefined;
-
-              if (ach.iconUrl) {
-                try {
-                  iconPath = isXbox360Title
-                    ? await imageStorage.downloadAndStoreViaWget(
-                        ach.iconUrl, 'xbox', title.titleId, ach.achievementId, 'icon',
-                      )
-                    : await imageStorage.downloadAndStoreViaWget(
-                        ach.iconUrl, 'xbox', title.titleId, ach.achievementId, 'icon',
-                        xblIconHeaders,
-                        ICON_TIMEOUT_SECS,
-                      );
-                  logger.debug({ url: ach.iconUrl, titleId: title.titleId, achievementId: ach.achievementId, isXbox360Title }, 'Xbox achievement icon downloaded');
-                } catch (err) {
-                  const msg = err instanceof Error ? err.message : String(err);
-                  logger.warn({ url: ach.iconUrl, titleId: title.titleId, achievementId: ach.achievementId, isXbox360Title, err: msg }, 'Xbox achievement icon download failed');
-                  iconPath = imageStorage.checkLocalFile('xbox', title.titleId, ach.achievementId, 'icon') || undefined;
-                }
-              }
-
-              syncOperation.iconDownloadsCompleted++;
-              if (syncOperation.iconDownloadsCompleted % 50 === 0) {
-                await SyncOperation.findByIdAndUpdate(syncOperation._id, {
-                  iconDownloadsCompleted: syncOperation.iconDownloadsCompleted,
-                });
-                logger.info(
-                  {
-                    syncOperationId: syncOperation._id,
-                    iconDownloadsCompleted: syncOperation.iconDownloadsCompleted,
-                    iconDownloadsPending: syncOperation.iconDownloadsPending,
-                  },
-                  'Xbox icon download progress',
-                );
-              }
-              return { achievementId: ach.achievementId, iconPath };
-            }),
-          );
-
-          const iconResults = await Promise.all(iconPromises.map((p) => p.catch(() => null)));
-          const iconMap = new Map(
-            iconResults.filter(Boolean).map((r) => [r!.achievementId, r!.iconPath]),
-          );
-
           // Bulk upsert achievements for this title
           const bulkOps = achievements.map((ach) => {
-            const iconPath = iconMap.get(ach.achievementId);
+            const iconPath = iconMap.get(iconKey(title.titleId, ach.achievementId));
             const updateFields: any = {
               platform: 'xbox',
               profileId: syncOperation.profileId,
@@ -2609,8 +3402,13 @@ export class XboxAdapter {
               description: ach.description,
               unlockedAt: ach.unlockedAt ?? (ach.isUnlocked ? new Date(0) : undefined),
               isSecret: ach.isSecret,
+              groupId: ach.groupId,
+              groupName: ach.groupName,
+              groupOrder: ach.groupOrder,
             };
             if (ach.gamerscore !== undefined) updateFields.gamerscore = ach.gamerscore;
+            if (ach.globalPercent !== undefined) updateFields.globalPercent = ach.globalPercent;
+            if (ach.rarityCategory) updateFields.rarityCategory = ach.rarityCategory;
             if (iconPath) {
               updateFields.iconPath = iconPath;
               updateFields.iconGrayPath = iconPath;
@@ -2628,37 +3426,37 @@ export class XboxAdapter {
             try {
               await Achievement.bulkWrite(bulkOps, { ordered: false });
               achievementsSynced += bulkOps.length;
-              await SyncOperation.findByIdAndUpdate(syncOperation._id, { achievementsSynced });
               syncOperation.achievementsSynced = achievementsSynced;
             } catch (error) {
               logger.error({ error, titleId: title.titleId }, 'Failed to upsert Xbox achievements');
             }
           }
-        }),
-      ));
+        } catch (error) {
+          logger.error({ error, titleId: title.titleId, name: title.name }, 'Failed to save Xbox title');
+        }
 
-      const batchDuration = Date.now() - batchStartTime;
-      const batchStats = batchController.getStats();
-      logger.info({
-        batchOffset,
-        batchSize: currentBatchSize,
-        batchDuration,
-        concurrency: concurrencyController.getConcurrency(),
-        avgResponseTime: batchStats.averageResponseTime,
-        total: titles.length,
-        syncOperationId: syncOperation._id,
-      }, 'Xbox achievement sync batch progress');
-
-      batchController.adjustBatchSize(batchDuration);
-
-      // Keep concurrency in sync — never exceed batch size
-      concurrencyController.capConcurrency(batchController.getBatchSize());
-
-      if (batchOffset + currentBatchSize < titles.length) {
-        await throttler.throttle(batchDuration);
+        savedTitles++;
+        if (progress && (savedTitles % 5 === 0 || savedTitles === fetchedTitles.length)) {
+          await progress.update(
+            savedTitles,
+            `Saving games and achievements... (${savedTitles}/${fetchedTitles.length})`,
+            {
+              gamesProcessed: savedTitles,
+              achievementsSynced,
+              iconDownloadsCompleted: plannedIcons,
+            },
+          );
+        }
       }
 
-      batchOffset += currentBatchSize;
+      if (progress) {
+        await progress.complete('Games and achievements saved', {
+          gamesProcessed: fetchedTitles.length,
+          achievementsSynced,
+          iconDownloadsPending: plannedIcons,
+          iconDownloadsCompleted: plannedIcons,
+        });
+      }
     }
 
     // Update adaptive params with final values
@@ -2678,6 +3476,7 @@ export class XboxAdapter {
       logger.info({ syncOperationId: syncOperation._id }, 'Xbox sync cancelled');
     }
 
+    await syncOperation.save();
     return achievementsSynced;
   }
 }

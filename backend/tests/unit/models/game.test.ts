@@ -31,6 +31,7 @@ describe('Game model', () => {
     expect(paths).toContain('trophySilver');
     expect(paths).toContain('trophyGold');
     expect(paths).toContain('trophyPlatinum');
+    expect(paths).toContain('hasPlatinum');
     expect(paths).toContain('lastSyncedAt');
   });
 
@@ -41,7 +42,7 @@ describe('Game model', () => {
 
   it('ownershipSource field has correct enum values', () => {
     const ownershipPath = Game.schema.path('ownershipSource') as any;
-    expect(ownershipPath.enumValues).toEqual(['owned', 'played_history']);
+    expect(ownershipPath.enumValues).toEqual(['owned', 'family_shared', 'played_history']);
   });
 
   it('has unique compound index on platform + profileId + gameId', () => {
@@ -91,5 +92,6 @@ describe('Game model', () => {
     expect(game.trophySilver).toBeNull();
     expect(game.trophyGold).toBeNull();
     expect(game.trophyPlatinum).toBeNull();
+    expect(game.hasPlatinum).toBe(false);
   });
 });

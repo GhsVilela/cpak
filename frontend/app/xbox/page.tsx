@@ -24,6 +24,8 @@ interface Game {
   heroImagePath?: string;
   profileId: string;
   devices?: string[];
+  /** True when the game's Mythic achievement has been earned. */
+  isMythic?: boolean;
   isHidden?: boolean;
 }
 
@@ -36,6 +38,10 @@ interface GamesResponse {
     hasMore: boolean;
     totalCurrentGamerscore?: number;
     totalMaxGamerscore?: number;
+    /** Total achievements unlocked for the filtered set of games. */
+    totalAchievementsUnlocked?: number;
+    /** Xbox's own Mythic achievement total for the profile. */
+    mythicAchievementsUnlocked?: number;
   };
 }
 
@@ -45,6 +51,7 @@ interface SyncStatus {
     status: string;
     progress: number;
     message: string;
+    phase?: string;
   };
   lastCompleted?: {
     completedAt: string;
@@ -91,12 +98,19 @@ function XboxPageContent() {
   const [error, setError] = useState('');
   const [noProfiles, setNoProfiles] = useState(false);
   const [onlyCompleted, setOnlyCompleted] = useState(false);
+  const [onlyMythic, setOnlyMythic] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [sortBy, setSortBy] = useState<string>('completionPercent');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(100);
+  const [currentPage, setCurrentPage] = useState(() => {
+    const page = Number(searchParams.get('page'));
+    return Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+  });
+  const [itemsPerPage, setItemsPerPage] = useState(() => {
+    const perPage = Number(searchParams.get('perPage'));
+    return [50, 100, 200, 500].includes(perPage) ? perPage : 100;
+  });
   const [reloadTrigger, setReloadTrigger] = useState(0);
   const [generationFilter, setGenerationFilter] = useState('');
   const [totalCurrentGamerscore, setTotalCurrentGamerscore] = useState<number | undefined>(undefined);
@@ -104,6 +118,9 @@ function XboxPageContent() {
   // Persistent gamerscore values — unfiltered, only refreshed on profile/sync change
   const [baseGamerscore, setBaseGamerscore] = useState<number | undefined>(undefined);
   const [xbox360Gamerscore, setXbox360Gamerscore] = useState<number | undefined>(undefined);
+  const [baseAchievementsUnlocked, setBaseAchievementsUnlocked] = useState<number | undefined>(undefined);
+  const [xbox360AchievementsUnlocked, setXbox360AchievementsUnlocked] = useState<number | undefined>(undefined);
+  const [mythicAchievements, setMythicAchievements] = useState<number | undefined>(undefined);
   const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>(
     searchParams.get('profileId') || undefined
   );
@@ -181,24 +198,45 @@ function XboxPageContent() {
   useEffect(() => {
     if (selectedProfileId) {
       const savedOnlyCompleted = localStorage.getItem(`xbox_onlyCompleted_${selectedProfileId}`) === 'true';
+      const savedOnlyMythic =
+        !savedOnlyCompleted &&
+        localStorage.getItem(`xbox_onlyMythic_${selectedProfileId}`) === 'true';
       const savedShowHidden = localStorage.getItem(`xbox_showHidden_${selectedProfileId}`) === 'true';
       const savedSortBy = localStorage.getItem(`xbox_sortBy_${selectedProfileId}`) || 'completionPercent';
       const savedSortOrder = (localStorage.getItem(`xbox_sortOrder_${selectedProfileId}`) || 'desc') as 'asc' | 'desc';
       const savedPerPage = Number(localStorage.getItem(`xbox_perPage_${selectedProfileId}`)) || 100;
       const savedGenFilter = localStorage.getItem(`xbox_generationFilter_${selectedProfileId}`) || '';
       setOnlyCompleted(savedOnlyCompleted);
+      setOnlyMythic(savedOnlyMythic);
       setShowHidden(savedShowHidden);
       setSortBy(savedSortBy);
       setSortOrder(savedSortOrder);
       setItemsPerPage(savedPerPage);
       setGenerationFilter(savedGenFilter);
-      loadGames({ onlyCompleted: savedOnlyCompleted, showHidden: savedShowHidden });
+      loadGames({ onlyCompleted: savedOnlyCompleted, onlyMythic: savedOnlyMythic, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
       loadBaseGamerscore();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, generationFilter, searchQuery]);
+
+  // Keep the current page/per-page in the URL so returning from a game
+  // (browser back or the in-app back button) restores the same pagination.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('profileId', selectedProfileId);
+    if (currentPage > 1) params.set('page', String(currentPage));
+    else params.delete('page');
+    if (itemsPerPage !== 100) params.set('perPage', String(itemsPerPage));
+    else params.delete('perPage');
+
+    const next = params.toString();
+    if (next !== searchParams.toString()) {
+      router.replace(`/xbox${next ? `?${next}` : ''}`, { scroll: false });
+    }
+  }, [currentPage, itemsPerPage, selectedProfileId, searchParams, router]);
 
   // Reload games when toggle state changes (user clicks a toggle)
   const toggleReloadRef = useRef(false);
@@ -208,9 +246,9 @@ function XboxPageContent() {
       return;
     }
     if (selectedProfileId) {
-      loadGames({ onlyCompleted, showHidden });
+      loadGames({ onlyCompleted, onlyMythic, showHidden });
     }
-  }, [onlyCompleted, showHidden]);
+  }, [onlyCompleted, onlyMythic, showHidden]);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -235,6 +273,7 @@ function XboxPageContent() {
       setBackupRestorePollInterval(null);
     }
     setSelectedProfileId(profileId);
+    setCurrentPage(1);
     router.push(`/xbox?profileId=${profileId}`, { scroll: false });
   };
 
@@ -248,6 +287,9 @@ function XboxPageContent() {
       ]);
       setBaseGamerscore(allRes.pagination.totalCurrentGamerscore);
       setXbox360Gamerscore(x360Res.pagination.totalCurrentGamerscore);
+      setBaseAchievementsUnlocked(allRes.pagination.totalAchievementsUnlocked);
+      setXbox360AchievementsUnlocked(x360Res.pagination.totalAchievementsUnlocked);
+      setMythicAchievements(allRes.pagination.mythicAchievementsUnlocked);
     } catch {
       // ignore — not critical
     }
@@ -407,7 +449,7 @@ function XboxPageContent() {
     }
   };
 
-  const loadGames = async (overrides?: { page?: number; perPage?: number; onlyCompleted?: boolean; showHidden?: boolean }) => {
+  const loadGames = async (overrides?: { page?: number; perPage?: number; onlyCompleted?: boolean; onlyMythic?: boolean; showHidden?: boolean }) => {
     if (!selectedProfileId) return;
 
     setLoading(true);
@@ -416,6 +458,7 @@ function XboxPageContent() {
     const page = overrides?.page ?? currentPage;
     const perPage = overrides?.perPage ?? itemsPerPage;
     const effectiveOnlyCompleted = overrides?.onlyCompleted ?? onlyCompleted;
+    const effectiveOnlyMythic = overrides?.onlyMythic ?? onlyMythic;
     const effectiveShowHidden = overrides?.showHidden ?? showHidden;
 
     try {
@@ -430,6 +473,9 @@ function XboxPageContent() {
 
       if (effectiveOnlyCompleted) {
         params.append('onlyCompleted', 'true');
+      }
+      if (effectiveOnlyMythic) {
+        params.append('onlyMythic', 'true');
       }
       if (!effectiveShowHidden) {
         params.append('excludeHidden', 'true');
@@ -514,10 +560,10 @@ function XboxPageContent() {
         {/* Sync Progress Banner */}
         {selectedProfileId && syncStatus?.current && (
           <div className="mb-4 p-3 bg-green-900/20 border border-green-500/30 rounded">
-            <div className="flex items-center justify-between text-sm mb-2">
-              <span className="text-green-400 font-medium">{syncStatus.current.message}</span>
-              <div className="flex items-center gap-3">
-                <span className="text-green-400 font-bold">{syncStatus.current.progress}%</span>
+            <div className="mb-2 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <span className="min-w-0 break-words text-green-400 font-medium">{syncStatus.current.message}</span>
+              <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
+                <span className="whitespace-nowrap text-green-400 font-bold">{syncStatus.current.progress}%</span>
                 <button
                   onClick={cancelSync}
                   className="text-sm px-3 py-1.5 bg-red-600/20 hover:bg-red-600/40 border border-red-500/50 rounded text-red-400 transition font-medium"
@@ -541,6 +587,14 @@ function XboxPageContent() {
         {/* Last Sync Info */}
         {selectedProfileId && !syncStatus?.current && syncStatus?.lastCompleted && (
           <StatsStrip className="mb-4">
+            {mythicAchievements !== undefined && (
+              <StatTile
+                title="Mythic achievements earned by completing every original/base game achievement. DLC and title-update achievements are not required."
+                label="Mythic"
+                value={mythicAchievements.toLocaleString()}
+                valueClassName="text-[var(--xbox-accent)]"
+              />
+            )}
             {baseGamerscore !== undefined && baseGamerscore > 0 && (
               <>
                 <StatTile
@@ -552,8 +606,26 @@ function XboxPageContent() {
                 {xbox360Gamerscore !== undefined && xbox360Gamerscore > 0 && (
                   <StatTile
                     title="Total gamerscore from xbox 360 only."
-                    label="Xbox 360"
+                    label="Xbox 360 Gamerscore"
                     value={xbox360Gamerscore.toLocaleString()}
+                    valueClassName="text-[var(--xbox-accent)]"
+                  />
+                )}
+              </>
+            )}
+            {baseAchievementsUnlocked !== undefined && baseAchievementsUnlocked > 0 && (
+              <>
+                <StatTile
+                  title="Total achievements unlocked across all Xbox games."
+                  label="Achievements"
+                  value={baseAchievementsUnlocked.toLocaleString()}
+                  valueClassName="text-[var(--xbox-accent)]"
+                />
+                {xbox360AchievementsUnlocked !== undefined && xbox360AchievementsUnlocked > 0 && (
+                  <StatTile
+                    title="Achievements unlocked from Xbox 360 games only."
+                    label="Xbox 360 Achievements"
+                    value={xbox360AchievementsUnlocked.toLocaleString()}
                     valueClassName="text-[var(--xbox-accent)]"
                   />
                 )}
@@ -563,11 +635,13 @@ function XboxPageContent() {
               label="Last Sync"
               bold={false}
               spanFull={
-                (baseGamerscore !== undefined && baseGamerscore > 0
-                  ? xbox360Gamerscore !== undefined && xbox360Gamerscore > 0
-                    ? 2
-                    : 1
-                  : 0) % 2 === 0
+                [
+                  baseGamerscore !== undefined && baseGamerscore > 0 ? 1 : 0,
+                  xbox360Gamerscore !== undefined && xbox360Gamerscore > 0 ? 1 : 0,
+                  baseAchievementsUnlocked !== undefined && baseAchievementsUnlocked > 0 ? 1 : 0,
+                  xbox360AchievementsUnlocked !== undefined && xbox360AchievementsUnlocked > 0 ? 1 : 0,
+                  mythicAchievements !== undefined ? 1 : 0,
+                ].reduce((total, value) => total + value, 0) % 2 === 0
               }
               value={
                 <>
@@ -591,7 +665,25 @@ function XboxPageContent() {
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           onlyCompleted={onlyCompleted}
-          onOnlyCompletedChange={(next) => { setOnlyCompleted(next); if (selectedProfileId) localStorage.setItem(`xbox_onlyCompleted_${selectedProfileId}`, String(next)); }}
+          onOnlyCompletedChange={(next) => {
+            setOnlyCompleted(next);
+            if (next) setOnlyMythic(false);
+            if (selectedProfileId) {
+              localStorage.setItem(`xbox_onlyCompleted_${selectedProfileId}`, String(next));
+              if (next) localStorage.setItem(`xbox_onlyMythic_${selectedProfileId}`, 'false');
+            }
+          }}
+          secondaryFilterLabel="Mythic Only"
+          secondaryFilter={onlyMythic}
+          onSecondaryFilterChange={(next) => {
+            setOnlyMythic(next);
+            if (next) setOnlyCompleted(false);
+            if (selectedProfileId) {
+              localStorage.setItem(`xbox_onlyMythic_${selectedProfileId}`, String(next));
+              if (next) localStorage.setItem(`xbox_onlyCompleted_${selectedProfileId}`, 'false');
+            }
+          }}
+          secondaryFilterTitle="Games where the Mythic achievement has been earned."
           showHidden={showHidden}
           onShowHiddenChange={(next) => { setShowHidden(next); if (selectedProfileId) localStorage.setItem(`xbox_showHidden_${selectedProfileId}`, String(next)); }}
           showHiddenTitle="Show games you have manually hidden."
@@ -602,7 +694,7 @@ function XboxPageContent() {
             { value: 'title', label: 'Title' },
             { value: 'completionPercent', label: 'Completion %' },
             { value: 'currentGamerscore', label: 'Gamerscore' },
-            { value: 'achievementsTotal', label: 'Total Achievements' },
+            { value: 'achievementsTotal', label: 'Achievements' },
             { value: 'lastSyncedAt', label: 'Last Synced' },
           ]}
           sortBy={sortBy}
@@ -687,9 +779,11 @@ function XboxPageContent() {
           loading={loading}
           viewMode={viewMode}
           emptyMessage={
-            onlyCompleted
-              ? 'No 100% completed Xbox games yet.'
-              : 'No Xbox games found. Try syncing your profile.'
+            onlyMythic
+              ? 'No Mythic Xbox games yet.'
+              : onlyCompleted
+                ? 'No 100% completed Xbox games yet.'
+                : 'No Xbox games found. Try syncing your profile.'
           }
           onGamesUpdated={() => setReloadTrigger((r) => r + 1)}
         />

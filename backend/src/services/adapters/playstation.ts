@@ -34,7 +34,10 @@ import { createIGDBAdapter } from './igdb.js';
 export interface PSNAuthTokens {
   accessToken: string;
   refreshToken: string;
+  /** Access-token expiry (roughly one hour). */
   expiresAt: Date;
+  /** Refresh-token expiry (usually ~60 days). */
+  refreshTokenExpiresAt?: Date;
   tokenType: string;
 }
 
@@ -86,6 +89,10 @@ export interface PSNEarnedTrophy {
   trophyId: string;
   earned: boolean;
   earnedDateTime?: Date;
+  /** Percentage of all PSN users who earned this trophy. */
+  globalPercent?: number;
+  /** Platform rarity label: Ultra Rare, Very Rare, Rare, Common. */
+  rarityCategory?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -98,6 +105,18 @@ const DEFAULT_REQUEST_DELAY_MS = 200;
 const RATE_LIMIT_INITIAL_BACKOFF_MS = 2_000;
 /** Max retries on rate-limiting or transient errors */
 const MAX_RETRIES = 3;
+
+/** Map the PSN `trophyRare` enum to a display label. */
+function getTrophyRarityLabel(rarity?: number | string | null): string | undefined {
+  const value = typeof rarity === 'string' ? Number(rarity) : rarity;
+  switch (value) {
+    case 0: return 'Ultra Rare';
+    case 1: return 'Very Rare';
+    case 2: return 'Rare';
+    case 3: return 'Common';
+    default: return undefined;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Platform normalization
@@ -191,11 +210,22 @@ export class PlayStationAdapter {
   // -------------------------------------------------------------------------
 
   private _mapTokenResponse(tokens: AuthTokensResponse): PSNAuthTokens {
-    const expiresAt = new Date(Date.now() + tokens.expiresIn * 1_000);
+    const now = Date.now();
+    const expiresAt = new Date(now + tokens.expiresIn * 1_000);
+    // Sony returns a long-lived refresh token alongside the short-lived access
+    // token. Persist both expiry times: the access token is refreshed
+    // automatically, while the refresh token is what actually determines when
+    // the user must provide a new NPSSO token.
+    const refreshTokenExpiresAt =
+      typeof tokens.refreshTokenExpiresIn === 'number' && tokens.refreshTokenExpiresIn > 0
+        ? new Date(now + tokens.refreshTokenExpiresIn * 1_000)
+        : undefined;
+
     return {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt,
+      ...(refreshTokenExpiresAt ? { refreshTokenExpiresAt } : {}),
       tokenType: tokens.tokenType,
     };
   }
@@ -346,11 +376,21 @@ export class PlayStationAdapter {
     );
 
     const trophies = response.trophies ?? [];
-    return trophies.map((t) => ({
-      trophyId: String(t.trophyId),
-      earned: t.earned ?? false,
-      earnedDateTime: t.earnedDateTime ? new Date(t.earnedDateTime) : undefined,
-    }));
+    return trophies.map((t) => {
+      const earnedRate = t.trophyEarnedRate != null && t.trophyEarnedRate !== ''
+        ? Number(String(t.trophyEarnedRate).replace('%', '').trim())
+        : undefined;
+
+      return {
+        trophyId: String(t.trophyId),
+        earned: t.earned ?? false,
+        earnedDateTime: t.earnedDateTime ? new Date(t.earnedDateTime) : undefined,
+        globalPercent: earnedRate !== undefined && Number.isFinite(earnedRate)
+          ? earnedRate
+          : undefined,
+        rarityCategory: getTrophyRarityLabel(t.trophyRare),
+      };
+    });
   }
 
   // -------------------------------------------------------------------------

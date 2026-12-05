@@ -454,6 +454,200 @@ describe('GET /api/games platform aggregations', () => {
     expect(body.pagination.completedTotal).toBe(4);
     expect(body.pagination).not.toHaveProperty('completedGames');
     expect(body.pagination).not.toHaveProperty('completedGroups');
+
+    // Per-game base-game completion ignores DLC/update sets; games without
+    // set data fall back to their overall totals.
+    const byTitle = Object.fromEntries(
+      body.data.map((game: { title: string }) => [game.title, game]),
+    );
+    expect(byTitle['Complete Grouped']).toMatchObject({
+      baseGameAchievementsTotal: 2,
+      baseGameAchievementsUnlocked: 2,
+    });
+    expect(byTitle['Complete Two Groups']).toMatchObject({
+      baseGameAchievementsTotal: 2,
+      baseGameAchievementsUnlocked: 2,
+    });
+    expect(byTitle['Incomplete With Completed Group']).toMatchObject({
+      baseGameAchievementsTotal: 3,
+      baseGameAchievementsUnlocked: 1,
+    });
+    expect(byTitle['Complete Legacy']).toMatchObject({
+      baseGameAchievementsTotal: 2,
+      baseGameAchievementsUnlocked: 2,
+    });
+  });
+
+  it('includes completed games, average completion and rare achievements for steam + profileId', async () => {
+    const profile = await Profile.create({
+      platform: 'steam',
+      profileId: 'steam-rarity-test',
+      displayName: 'Steam Rarity Test',
+      credentials: {},
+    });
+    const games = await Game.create([
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'rar1',
+        title: 'Completed Game',
+        achievementsTotal: 2,
+        achievementsUnlocked: 2,
+        completionPercent: 100,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'rar2',
+        title: 'Half Game',
+        achievementsTotal: 2,
+        achievementsUnlocked: 1,
+        completionPercent: 50,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'rar3',
+        title: 'Unplayed Game',
+        achievementsTotal: 2,
+        achievementsUnlocked: 0,
+        completionPercent: 0,
+        lastSyncedAt: new Date(),
+      },
+    ]);
+    await Achievement.create([
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 'r1', name: 'Rare Unlocked', unlockedAt: new Date(), globalPercent: 4.2 },
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 'r2', name: 'Common Unlocked', unlockedAt: new Date(), globalPercent: 35 },
+      { platform: 'steam', profileId: profile._id, gameId: games[1]._id, achievementId: 'r3', name: 'Rare Locked', globalPercent: 2.5 },
+      { platform: 'steam', profileId: profile._id, gameId: games[2]._id, achievementId: 'r4', name: 'Rare Unlocked 2', unlockedAt: new Date(), globalPercent: 9.9 },
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=steam&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.pagination.completedGamesTotal).toBe(1);
+    // Steam excludes games with zero unlocked achievements and averages the
+    // exact per-game percentages: (100 + 50) / 2 = 75.
+    expect(body.pagination.averageCompletionPercent).toBe(75);
+    expect(body.pagination.rareAchievementsTotal).toBe(2);
+  });
+
+  it('excludes archived and removed achievements from steam stats and base counts', async () => {
+    const profile = await Profile.create({
+      platform: 'steam',
+      profileId: 'steam-unavailable-test',
+      displayName: 'Steam Unavailable Test',
+      credentials: {},
+    });
+    const game = await Game.create({
+      platform: 'steam',
+      profileId: profile._id,
+      gameId: 'unavail1',
+      title: 'Game With History',
+      achievementsTotal: 2,
+      achievementsUnlocked: 1,
+      completionPercent: 50,
+      lastSyncedAt: new Date(),
+    });
+
+    await Achievement.create([
+      { platform: 'steam', profileId: profile._id, gameId: game._id, achievementId: 'active-1', name: 'Active Unlocked', groupId: '0', groupName: 'Base Game', groupOrder: 0, unlockedAt: new Date(), globalPercent: 4 },
+      { platform: 'steam', profileId: profile._id, gameId: game._id, achievementId: 'active-2', name: 'Active Locked', groupId: '0', groupName: 'Base Game', groupOrder: 0 },
+      { platform: 'steam', profileId: profile._id, gameId: game._id, achievementId: 'archived-1', name: 'Archived Unlocked', groupId: '0', groupName: 'Base Game', groupOrder: 0, unlockedAt: new Date(), globalPercent: 2, availability: 'archived' },
+      { platform: 'steam', profileId: profile._id, gameId: game._id, achievementId: 'removed-1', name: 'Removed Unlocked', groupId: '0', groupName: 'Base Game', groupOrder: 0, unlockedAt: new Date(), globalPercent: 1, availability: 'removed' },
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=steam&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+
+    expect(body.pagination.rareAchievementsTotal).toBe(1);
+    expect(body.data[0]).toMatchObject({
+      baseGameAchievementsTotal: 2,
+      baseGameAchievementsUnlocked: 1,
+    });
+
+    const completedRes = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=steam&profileId=${profile._id}&onlyBaseCompleted=true`,
+    });
+    expect(completedRes.statusCode).toBe(200);
+    expect(completedRes.json().data).toHaveLength(0);
+  });
+
+  it('includes the Xbox Mythic total from the profile achievement summary', async () => {
+    const profile = await Profile.create({
+      platform: 'xbox',
+      profileId: 'xbox-mythic-test',
+      displayName: 'Xbox Mythic Test',
+      credentials: {},
+      xboxAchievementSummary: {
+        mythicsUnlocked: 42,
+        totalAchievementsUnlocked: 9000,
+        totalRareAchievementsUnlocked: 300,
+      },
+    });
+    await Game.create({
+      platform: 'xbox',
+      profileId: profile._id,
+      gameId: 'myth1',
+      title: 'Mythic Game',
+      achievementsTotal: 10,
+      achievementsUnlocked: 10,
+      completionPercent: 100,
+      currentGamerscore: 1000,
+      maxGamerscore: 1000,
+      isMythic: true,
+      lastSyncedAt: new Date(),
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=xbox&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.pagination.mythicAchievementsUnlocked).toBe(42);
+  });
+
+  it('falls back to tracked Mythic games when the stored summary is zero', async () => {
+    const profile = await Profile.create({
+      platform: 'xbox',
+      profileId: 'xbox-mythic-zero-test',
+      displayName: 'Xbox Mythic Zero Test',
+      credentials: {},
+      xboxAchievementSummary: {
+        mythicsUnlocked: 0,
+      },
+    });
+    await Game.create({
+      platform: 'xbox',
+      profileId: profile._id,
+      gameId: 'myth-zero',
+      title: 'Completed Base Game',
+      achievementsTotal: 40,
+      achievementsUnlocked: 40,
+      completionPercent: 100,
+      baseGameAchievementsTotal: 40,
+      baseGameAchievementsUnlocked: 40,
+      isMythic: true,
+      lastSyncedAt: new Date(),
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=xbox&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().pagination.mythicAchievementsUnlocked).toBe(1);
   });
 
   it('includes gamerscore totals for xbox + profileId', async () => {
@@ -497,6 +691,7 @@ describe('GET /api/games platform aggregations', () => {
     const body = res.json();
     expect(body.pagination.totalCurrentGamerscore).toBe(800);
     expect(body.pagination.totalMaxGamerscore).toBe(1500);
+    expect(body.pagination.totalAchievementsUnlocked).toBe(30);
   });
 
   it('includes trophy summary for playstation + profileId', async () => {
@@ -531,6 +726,60 @@ describe('GET /api/games platform aggregations', () => {
     expect(body.pagination.trophySummary.totalSilver).toBe(3);
     expect(body.pagination.trophySummary.totalGold).toBe(1);
     expect(body.pagination.trophySummary.totalPlatinum).toBe(0);
+  });
+
+  it('exposes whether PlayStation games define a Platinum trophy', async () => {
+    const profile = await Profile.create({
+      platform: 'playstation',
+      profileId: 'ps-platinum-flag',
+      displayName: 'PS Platinum Flag',
+      credentials: {},
+    });
+    const [withPlatinum, withoutPlatinum] = await Game.create([
+      {
+        platform: 'playstation',
+        profileId: profile._id,
+        gameId: 'psflag1',
+        title: 'Has Platinum',
+        achievementsTotal: 10,
+        achievementsUnlocked: 0,
+        completionPercent: 0,
+        trophyPlatinum: 0,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'playstation',
+        profileId: profile._id,
+        gameId: 'psflag2',
+        title: 'No Platinum',
+        achievementsTotal: 10,
+        achievementsUnlocked: 0,
+        completionPercent: 0,
+        trophyPlatinum: 0,
+        lastSyncedAt: new Date(),
+      },
+    ]);
+    await Achievement.create({
+      platform: 'playstation',
+      profileId: profile._id,
+      gameId: withPlatinum._id,
+      achievementId: '0',
+      name: 'Platinum Trophy',
+      trophyGrade: 'platinum',
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=playstation&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    const gamesByTitle = new Map(
+      body.data.map((game: any) => [game.title, game]),
+    );
+    expect(gamesByTitle.get('Has Platinum').hasPlatinum).toBe(true);
+    expect(gamesByTitle.get('No Platinum').hasPlatinum).toBe(false);
+    expect(gamesByTitle.get('No Platinum')._id).toBe(withoutPlatinum._id.toString());
   });
 
   it('filters by specific Xbox device', async () => {
@@ -572,5 +821,159 @@ describe('GET /api/games platform aggregations', () => {
     const body = res.json();
     expect(body.data).toHaveLength(1);
     expect(body.data[0].title).toBe('Xbox Series Game');
+    expect(body.pagination.totalAchievementsUnlocked).toBe(5);
+  });
+});
+
+describe('GET /api/games highlight filters', () => {
+  it('filters Xbox games by Mythic status', async () => {
+    const profile = await Profile.create({
+      platform: 'xbox',
+      profileId: 'xbox-mythic-filter',
+      displayName: 'Xbox Mythic Filter',
+      credentials: {},
+    });
+    await Game.create([
+      {
+        platform: 'xbox',
+        profileId: profile._id,
+        gameId: 'mf1',
+        title: 'Mythic Game',
+        achievementsTotal: 10,
+        achievementsUnlocked: 10,
+        completionPercent: 100,
+        isMythic: true,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'xbox',
+        profileId: profile._id,
+        gameId: 'mf2',
+        title: 'Regular Game',
+        achievementsTotal: 10,
+        achievementsUnlocked: 5,
+        completionPercent: 50,
+        isMythic: false,
+        lastSyncedAt: new Date(),
+      },
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=xbox&profileId=${profile._id}&onlyMythic=true`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0].title).toBe('Mythic Game');
+  });
+
+  it('filters PlayStation games by Platinum trophy', async () => {
+    const profile = await Profile.create({
+      platform: 'playstation',
+      profileId: 'ps-platinum-filter',
+      displayName: 'PS Platinum Filter',
+      credentials: {},
+    });
+    await Game.create([
+      {
+        platform: 'playstation',
+        profileId: profile._id,
+        gameId: 'pf1',
+        title: 'Platinum Game',
+        achievementsTotal: 10,
+        achievementsUnlocked: 10,
+        completionPercent: 100,
+        trophyPlatinum: 1,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'playstation',
+        profileId: profile._id,
+        gameId: 'pf2',
+        title: 'No Platinum Game',
+        achievementsTotal: 10,
+        achievementsUnlocked: 5,
+        completionPercent: 50,
+        trophyPlatinum: 0,
+        lastSyncedAt: new Date(),
+      },
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=playstation&profileId=${profile._id}&onlyPlatinum=true`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0].title).toBe('Platinum Game');
+  });
+
+  it('filters Steam games by base-game completion, ignoring DLC sets', async () => {
+    const profile = await Profile.create({
+      platform: 'steam',
+      profileId: 'steam-base-complete-filter',
+      displayName: 'Steam Base Complete Filter',
+      credentials: {},
+    });
+    const games = await Game.create([
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'bf1',
+        title: 'Base Complete DLC Pending',
+        achievementsTotal: 4,
+        achievementsUnlocked: 2,
+        completionPercent: 50,
+        hasAchievementGroups: true,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'bf2',
+        title: 'Base Incomplete',
+        achievementsTotal: 4,
+        achievementsUnlocked: 1,
+        completionPercent: 25,
+        hasAchievementGroups: true,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'bf3',
+        title: 'Fully Complete Legacy',
+        achievementsTotal: 2,
+        achievementsUnlocked: 2,
+        completionPercent: 100,
+        lastSyncedAt: new Date(),
+      },
+    ]);
+    await Achievement.create([
+      // bf1: base group complete, DLC group untouched
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 'a1', name: 'A1', groupId: '0', groupName: 'Base Game', groupOrder: 0, unlockedAt: new Date() },
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 'a2', name: 'A2', groupId: '0', groupName: 'Base Game', groupOrder: 0, unlockedAt: new Date() },
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 'a3', name: 'A3', groupId: '1', groupName: 'DLC', groupOrder: 1 },
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 'a4', name: 'A4', groupId: '1', groupName: 'DLC', groupOrder: 1 },
+      // bf2: base group incomplete
+      { platform: 'steam', profileId: profile._id, gameId: games[1]._id, achievementId: 'b1', name: 'B1', groupId: '0', groupName: 'Base Game', groupOrder: 0, unlockedAt: new Date() },
+      { platform: 'steam', profileId: profile._id, gameId: games[1]._id, achievementId: 'b2', name: 'B2', groupId: '0', groupName: 'Base Game', groupOrder: 0 },
+      // bf3: legacy/no group rows, complete overall
+      { platform: 'steam', profileId: profile._id, gameId: games[2]._id, achievementId: 'c1', name: 'C1', unlockedAt: new Date() },
+      { platform: 'steam', profileId: profile._id, gameId: games[2]._id, achievementId: 'c2', name: 'C2', unlockedAt: new Date() },
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=steam&profileId=${profile._id}&onlyBaseCompleted=true`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.data.map((game: { title: string }) => game.title)).toEqual([
+      'Base Complete DLC Pending',
+      'Fully Complete Legacy',
+    ]);
   });
 });

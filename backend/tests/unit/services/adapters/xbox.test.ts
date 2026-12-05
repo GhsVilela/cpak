@@ -263,6 +263,7 @@ describe('XboxAdapter', () => {
               achievementType: 'Persistent',
               participationType: 'Individual',
               rewards: [],
+              rarity: { currentCategory: 'Rare', currentPercentage: 4.2 },
             },
             {
               id: 'ach-2',
@@ -277,6 +278,7 @@ describe('XboxAdapter', () => {
               achievementType: 'Persistent',
               participationType: 'Individual',
               rewards: [],
+              rarity: { currentCategory: 'Common', currentPercentage: 63.7 },
             },
           ],
           pagingInfo: { continuationToken: null },
@@ -293,11 +295,15 @@ describe('XboxAdapter', () => {
       expect(achievements[0].unlockedAt).toBeInstanceOf(Date);
       expect(achievements[0].iconUrl).toBe('https://example.com/icon.png');
       expect(achievements[0].isSecret).toBe(false);
+      expect(achievements[0].globalPercent).toBe(4.2);
+      expect(achievements[0].rarityCategory).toBe('Rare');
 
       // Second achievement — locked secret
       expect(achievements[1].achievementId).toBe('ach-2');
       expect(achievements[1].unlockedAt).toBeUndefined();
       expect(achievements[1].isSecret).toBe(true);
+      expect(achievements[1].globalPercent).toBe(63.7);
+      expect(achievements[1].rarityCategory).toBe('Common');
     });
 
     it('handles pagination for achievements', async () => {
@@ -352,10 +358,233 @@ describe('XboxAdapter', () => {
     it('returns empty array when title is privacy-blocked (403)', async () => {
       const privacyError = new Error('Forbidden');
       (privacyError as any).statusCode = 403;
-      getXSAPI().mockRejectedValueOnce(privacyError);
+      getXSAPI().mockRejectedValue({
+        response: { status: 403 },
+        statusCode: 403,
+        message: 'Forbidden',
+      });
 
       const result = await adapter.getAchievements('user-xuid', 'private-title', 'xsts-token', 'user-hash');
       expect(result.achievements).toEqual([]);
+    });
+
+    it('maps BaseGame and DLC/Game Update achievement groups from contract 6', async () => {
+      getXSAPI().mockResolvedValueOnce({
+        data: {
+          achievements: [
+            {
+              id: 'base-1',
+              name: 'Base Achievement',
+              description: '',
+              lockedDescription: '',
+              progressState: 'Achieved',
+              progression: { timeUnlocked: '2024-01-15T10:00:00.0000000Z' },
+              mediaAssets: [],
+              isSecret: false,
+              productId: 'p1',
+              achievementType: 'Persistent',
+              participationType: 'Individual',
+              rewards: [],
+              groupIds: ['group-base'],
+            },
+            {
+              id: 'dlc-1',
+              name: 'DLC Achievement',
+              description: '',
+              lockedDescription: '',
+              progressState: 'NotStarted',
+              progression: { timeUnlocked: '0001-01-01T00:00:00.0000000Z' },
+              mediaAssets: [],
+              isSecret: false,
+              productId: 'p1',
+              achievementType: 'Persistent',
+              participationType: 'Individual',
+              rewards: [],
+              groupIds: ['group-dlc'],
+            },
+          ],
+          completion: [
+            {
+              titleId: 'title-1',
+              groups: {
+                'group-base': {
+                  groupType: 'BaseGame',
+                  groupName: 'Test Game II',
+                  achievementIds: ['base-1'],
+                  unlockedAchievementIds: ['base-1'],
+                  isComplete: true,
+                },
+                'group-dlc': {
+                  groupType: 'AddOn',
+                  groupName: 'Title Update 1',
+                  achievementIds: ['dlc-1'],
+                  unlockedAchievementIds: [],
+                  isComplete: false,
+                },
+              },
+            },
+          ],
+          pagingInfo: { continuationToken: null },
+        },
+      });
+
+      const { achievements } = await adapter.getAchievements(
+        'user-xuid',
+        'title-1',
+        'xsts-token',
+        'user-hash',
+        'XboxSeries',
+        { hasBaseGameGroup: true },
+      );
+
+      expect(achievements).toHaveLength(2);
+      expect(achievements[0]).toMatchObject({
+        achievementId: 'base-1',
+        groupId: 'base',
+        groupName: 'Base Game',
+        groupOrder: 0,
+      });
+      expect(achievements[1]).toMatchObject({
+        achievementId: 'dlc-1',
+        groupId: 'addon',
+        groupName: 'DLC / Update',
+        groupOrder: 1,
+      });
+    });
+
+    it('does not let an overlapping groupIds entry inflate the BaseGame list', async () => {
+      getXSAPI().mockResolvedValueOnce({
+        data: {
+          achievements: [
+            {
+              id: 'base-1',
+              name: 'Base 1',
+              description: '',
+              lockedDescription: '',
+              progressState: 'Achieved',
+              progression: { timeUnlocked: '2024-01-15T10:00:00.0000000Z' },
+              mediaAssets: [],
+              isSecret: false,
+              productId: 'p1',
+              achievementType: 'Persistent',
+              participationType: 'Individual',
+              rewards: [],
+              groupIds: ['group-base'],
+            },
+            {
+              id: 'base-2',
+              name: 'Base 2',
+              description: '',
+              lockedDescription: '',
+              progressState: 'Achieved',
+              progression: { timeUnlocked: '2024-01-15T10:00:00.0000000Z' },
+              mediaAssets: [],
+              isSecret: false,
+              productId: 'p1',
+              achievementType: 'Persistent',
+              participationType: 'Individual',
+              rewards: [],
+              groupIds: ['group-base'],
+            },
+            {
+              // Add-on achievement that also carries the BaseGame group id.
+              // Xbox's BaseGame achievementIds list must remain authoritative.
+              id: 'addon-1',
+              name: 'Add-on 1',
+              description: '',
+              lockedDescription: '',
+              progressState: 'NotStarted',
+              progression: { timeUnlocked: '0001-01-01T00:00:00.0000000Z' },
+              mediaAssets: [],
+              isSecret: false,
+              productId: 'p1',
+              achievementType: 'Persistent',
+              participationType: 'Individual',
+              rewards: [],
+              groupIds: ['group-base', 'group-dlc'],
+            },
+          ],
+          completion: [
+            {
+              titleId: 'title-1',
+              groups: {
+                'group-base': {
+                  groupType: 'BaseGame',
+                  achievementIds: ['base-1', 'base-2'],
+                  unlockedAchievementIds: ['base-1', 'base-2'],
+                  isComplete: true,
+                },
+                'group-dlc': {
+                  groupType: 'AddOn',
+                  achievementIds: ['addon-1'],
+                  unlockedAchievementIds: [],
+                  isComplete: false,
+                },
+              },
+            },
+          ],
+          pagingInfo: { continuationToken: null },
+        },
+      });
+
+      const { achievements } = await adapter.getAchievements(
+        'user-xuid',
+        'title-1',
+        'xsts-token',
+        'user-hash',
+        'XboxSeries',
+        { hasBaseGameGroup: true },
+      );
+
+      expect(achievements.filter((a) => a.groupId === 'base').map((a) => a.achievementId)).toEqual([
+        'base-1',
+        'base-2',
+      ]);
+      expect(achievements.find((a) => a.achievementId === 'addon-1')?.groupId).toBe('addon');
+    });
+
+    it('classifies Xbox 360 base achievements by the standard Gamerscore cap', async () => {
+      // GS4 catalog — original/base achievements come first in sequence order.
+      getXSAPI().mockResolvedValueOnce({
+        data: {
+          achievements: [
+            { id: '1', name: 'Base 1', description: '', gamerscore: 300, imageId: 1 },
+            { id: '2', name: 'Base 2', description: '', gamerscore: 300, imageId: 2 },
+            { id: '3', name: 'Base 3', description: '', gamerscore: 400, imageId: 3 },
+            { id: '4', name: 'DLC 1', description: '', gamerscore: 100, imageId: 4 },
+            { id: '5', name: 'DLC 2', description: '', gamerscore: 100, imageId: 5 },
+          ],
+          pagingInfo: { continuationToken: null },
+        },
+      });
+      // GS4 earned list.
+      getXSAPI().mockResolvedValueOnce({
+        data: {
+          achievements: [
+            { id: '1', name: 'Base 1', description: '', gamerscore: 300, timeUnlocked: '2024-01-15T10:00:00.0000000Z' },
+          ],
+          pagingInfo: { continuationToken: null },
+        },
+      });
+
+      const { achievements } = await adapter.getAchievements(
+        'user-xuid',
+        '12345',
+        'xsts-token',
+        'user-hash',
+        'Xbox360',
+        { hasBaseGameGroup: true, maxGamerscore: 0 },
+      );
+
+      expect(achievements.map((a) => [a.achievementId, a.groupId])).toEqual([
+        ['1', 'base'],
+        ['2', 'base'],
+        ['3', 'base'],
+        ['4', 'addon'],
+        ['5', 'addon'],
+      ]);
+      // No extra contract-6 group lookup for legacy titles.
+      expect(getXSAPI()).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -647,6 +876,93 @@ describe('XboxAdapter', () => {
   // -------------------------------------------------------------------------
 
   describe('getTitleHubDevices', () => {
+    it('returns Mythic metadata and the aggregate achievement summary', async () => {
+      getXSAPI().mockResolvedValue({
+        data: {
+          achievementSummary: {
+            mythicsUnlocked: 42,
+            totalAchievementsUnlocked: 9000,
+            totalRareAchievementsUnlocked: 300,
+          },
+          titles: [
+            {
+              titleId: '12345',
+              devices: ['PC', 'XboxSeries'],
+              isMythic: 1,
+              baseGameCount: 1,
+              baseGameCompleted: 1,
+            },
+            {
+              titleId: '67890',
+              devices: ['Xbox360'],
+              isMythic: 0,
+              baseGameCount: 0,
+              baseGameCompleted: 0,
+            },
+          ],
+        },
+      } as any);
+
+      const result = await adapter.getTitleHubData('xuid', 'token', 'hash');
+      expect(result.devicesMap.get('12345')).toEqual(['PC', 'XboxSeries']);
+      expect(result.titleMeta.get('12345')).toEqual({
+        isMythic: true,
+        hasBaseGameGroup: true,
+        baseGameCompleted: true,
+      });
+      expect(result.titleMeta.get('67890')).toEqual({
+        isMythic: false,
+        hasBaseGameGroup: false,
+        baseGameCompleted: false,
+      });
+      expect(result.achievementSummary).toEqual({
+        mythicsUnlocked: 42,
+        totalAchievementsUnlocked: 9000,
+        totalRareAchievementsUnlocked: 300,
+      });
+    });
+
+    it('reads Mythic metadata from the nested achievement block and derives the summary', async () => {
+      getXSAPI().mockResolvedValue({
+        data: {
+          titles: [
+            {
+              titleId: '111',
+              devices: ['XboxSeries'],
+              achievement: {
+                isMythic: true,
+                baseGameCount: 40,
+                baseGameCompleted: true,
+              },
+            },
+            {
+              titleId: '222',
+              devices: ['XboxOne'],
+              achievement: {
+                isMythic: false,
+                baseGameCount: 0,
+                baseGameCompleted: false,
+              },
+            },
+          ],
+        },
+      } as any);
+
+      const result = await adapter.getTitleHubData('xuid', 'token', 'hash');
+      expect(result.titleMeta.get('111')).toEqual({
+        isMythic: true,
+        hasBaseGameGroup: true,
+        baseGameCompleted: true,
+      });
+      expect(result.titleMeta.get('222')).toEqual({
+        isMythic: false,
+        hasBaseGameGroup: false,
+        baseGameCompleted: false,
+      });
+      // No aggregate block in this response — derive the count from titles.
+      expect(result.achievementSummary).toEqual({ mythicsUnlocked: 1 });
+    });
+
     it('returns empty map when API returns no titles', async () => {
       getXSAPI().mockResolvedValue({ data: { titles: [] } } as any);
 

@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import TrophyCounts from './TrophyCounts';
+import { getCurrentListReturnTo } from '../lib/navigation';
 
 interface GameListItemProps {
   game: {
@@ -21,23 +22,38 @@ interface GameListItemProps {
     trophySilver?: number;
     trophyGold?: number;
     trophyPlatinum?: number;
+    /** PlayStation: true when the game defines a Platinum trophy. */
+    hasPlatinum?: boolean;
+    /** Xbox: true when the game's Mythic achievement has been earned. */
+    isMythic?: boolean;
+    /** True when achievements/trophies are split into base-game and DLC sets. */
+    hasAchievementGroups?: boolean;
+    /** Steam: number of achievements in the base-game set. */
+    baseGameAchievementsTotal?: number;
+    /** Steam: number of base-game achievements unlocked. */
+    baseGameAchievementsUnlocked?: number;
     isHidden?: boolean;
   };
   onEdit?: () => void;
   onHide?: () => void;
+  onActions?: () => void;
 }
 
-export default function GameListItem({ game, onEdit, onHide }: GameListItemProps) {
+export default function GameListItem({ game, onEdit, onHide, onActions }: GameListItemProps) {
   const router = useRouter();
   const displayTitle = game.customTitle || game.title;
   const hasTrophyCounts =
+    game.hasPlatinum === true ||
     game.trophyPlatinum != null ||
     game.trophyGold != null ||
     game.trophySilver != null ||
     game.trophyBronze != null;
 
   const handleClick = () => {
-    router.push(`/${game.platform}/game/${game.gameId}?profileId=${game.profileId}`);
+    const params = new URLSearchParams({ profileId: game.profileId });
+    const returnTo = getCurrentListReturnTo(game.platform);
+    if (returnTo) params.set('returnTo', returnTo);
+    router.push(`/${game.platform}/game/${game.gameId}?${params.toString()}`);
   };
 
   const getCompletionColor = (percent: number) => {
@@ -51,9 +67,9 @@ export default function GameListItem({ game, onEdit, onHide }: GameListItemProps
   const renderPlatformStats = () => {
     if (game.platform === 'xbox' && game.maxGamerscore !== undefined && game.maxGamerscore > 0) {
       return (
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-400 text-sm">
+        <span className="flex flex-col items-start gap-1 text-gray-400 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
           <span>{game.achievementsUnlocked} / {game.achievementsTotal}</span>
-          <span className="text-gray-600">•</span>
+          <span className="hidden text-gray-600 sm:inline">•</span>
           <span>
             {(game.currentGamerscore ?? 0).toLocaleString()}&thinsp;/&thinsp;{game.maxGamerscore.toLocaleString()} G
           </span>
@@ -62,14 +78,15 @@ export default function GameListItem({ game, onEdit, onHide }: GameListItemProps
     }
     if (game.platform === 'playstation' && hasTrophyCounts) {
       return (
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-400 text-sm">
+        <span className="flex flex-col items-start gap-1 text-gray-400 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
           <span>{game.achievementsUnlocked} / {game.achievementsTotal}</span>
-          <span className="text-gray-600">•</span>
+          <span className="hidden text-gray-600 sm:inline">•</span>
           <TrophyCounts
             platinum={game.trophyPlatinum}
             gold={game.trophyGold}
             silver={game.trophySilver}
             bronze={game.trophyBronze}
+            showPlatinum={game.hasPlatinum === true}
             className="text-gray-400 text-sm"
           />
         </span>
@@ -105,8 +122,10 @@ export default function GameListItem({ game, onEdit, onHide }: GameListItemProps
 
       {/* Title & Stats */}
       <div className="flex-1 min-w-0">
-        <h3 className="font-medium text-sm sm:text-base truncate">{displayTitle}</h3>
-        <div className="flex items-center gap-3 mt-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="min-w-0 truncate font-medium text-sm sm:text-base">{displayTitle}</h3>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 mt-1">
           {renderPlatformStats()}
         </div>
       </div>
@@ -116,7 +135,7 @@ export default function GameListItem({ game, onEdit, onHide }: GameListItemProps
         {onHide && (
           <button
             onClick={(e) => { e.stopPropagation(); onHide(); }}
-            className="hidden sm:inline-flex text-gray-500 hover:text-white p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+            className="hidden md:inline-flex text-gray-500 hover:text-white p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
             aria-label={game.isHidden ? 'Unhide game' : 'Hide game'}
             title={game.isHidden ? 'Unhide game' : 'Hide game'}
           >
@@ -135,7 +154,7 @@ export default function GameListItem({ game, onEdit, onHide }: GameListItemProps
         {onEdit && (
           <button
             onClick={(e) => { e.stopPropagation(); onEdit(); }}
-            className="hidden sm:inline-flex text-gray-500 hover:text-white p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+            className="hidden md:inline-flex text-gray-500 hover:text-white p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
             aria-label="Edit game"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -155,6 +174,21 @@ export default function GameListItem({ game, onEdit, onHide }: GameListItemProps
         <span className={`font-semibold text-sm ${getCompletionColor(game.completionPercent)}`}>
           {game.completionPercent}%
         </span>
+        {onActions && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onActions(); }}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-700 hover:text-white active:bg-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 md:hidden"
+            aria-label={`Game options for ${displayTitle}`}
+            aria-haspopup="dialog"
+          >
+            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="5" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="12" cy="19" r="2" />
+            </svg>
+          </button>
+        )}
       </div>
     </div>
   );

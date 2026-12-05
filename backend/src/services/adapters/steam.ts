@@ -9,6 +9,95 @@ import { SyncOperation } from '../../models/syncOperation.js';
 import { imageStorage } from '../../utils/imageStorage.js';
 import type { SteamGridDBAdapter } from './steamgriddb.js';
 import { createIGDBAdapter } from './igdb.js';
+import type { SyncProgressTracker } from '../syncProgress.js';
+
+const STEAM_BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const STEAM_COMMUNITY_MIN_INTERVAL_MS = process.env.NODE_ENV === 'test' ? 0 : 500;
+const STEAM_COMMUNITY_RETRY_DELAYS_MS = process.env.NODE_ENV === 'test' ? [0, 0, 0] : [1000, 2000, 4000];
+const STEAM_STORE_RETRY_DELAY_MS = process.env.NODE_ENV === 'test' ? 0 : 500;
+
+let communityNameQueue: Promise<void> = Promise.resolve();
+let lastCommunityNameRequestAt = 0;
+let gameNameResolutionQueue: Promise<void> = Promise.resolve();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#0*39;|&#x0*27;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
+}
+
+function cleanGameName(raw?: string | null): string | null {
+  if (!raw) return null;
+
+  const name = decodeHtmlEntities(String(raw))
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^Steam Community\s*::\s*/i, '')
+    .trim();
+
+  if (!name) return null;
+  if (/^(steam community|steam store|steam|welcome to steam|error|age check|sign in|login)$/i.test(name)) {
+    return null;
+  }
+  if (/^valvetestapp/i.test(name)) return null;
+  if (/^Unknown \(\d+\)$/i.test(name) || /^App \d+$/i.test(name)) {
+    return null;
+  }
+  return name;
+}
+
+function isSuspiciousSchemaName(name: string): boolean {
+  return name.length <= 4
+    || /^(test|placeholder|unknown|valvetestapp)\b/i.test(name)
+    || /^(steam community|steam store|steam|welcome to steam|error)$/i.test(name);
+}
+
+function parseRetryAfterMs(value: string | null | undefined): number {
+  if (!value) return 0;
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+
+  const date = Date.parse(value);
+  if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+
+  return 0;
+}
+
+function queueCommunityNameRequest<T>(task: () => Promise<T>): Promise<T> {
+  const run = communityNameQueue.then(async () => {
+    const wait = Math.max(
+      0,
+      STEAM_COMMUNITY_MIN_INTERVAL_MS - (Date.now() - lastCommunityNameRequestAt),
+    );
+    if (wait > 0) await sleep(wait);
+
+    try {
+      return await task();
+    } finally {
+      lastCommunityNameRequestAt = Date.now();
+    }
+  });
+
+  communityNameQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+function queueGameNameResolution<T>(task: () => Promise<T>): Promise<T> {
+  const run = gameNameResolutionQueue.then(task, task);
+  gameNameResolutionQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
 
 interface SteamGame {
   appid: number;
@@ -16,6 +105,8 @@ interface SteamGame {
   playtime_forever: number;
   img_icon_url?: string;
   rtime_last_played?: number;
+  /** Present when GetOwnedGames is called with include_family_licenses=1. */
+  family_shared?: boolean;
 }
 
 interface SteamPlayerSummary {
@@ -62,6 +153,8 @@ interface SteamGameAchievementsResponse {
     hidden?: boolean;
     archived?: boolean;
     groupid?: number;
+    /** More precise global unlock percentage returned by the modern schema. */
+    player_percent_unlocked?: string | number;
   }>;
   groups: Array<{
     groupid?: number;
@@ -107,6 +200,10 @@ interface SteamMappedAchievement {
   groupId?: string;
   groupName?: string;
   groupOrder?: number;
+  /** Global unlock percentage (0–100). Below 10 is considered rare by Steam. */
+  globalPercent?: number;
+  /** True when Steam has archived the achievement (still visible to earners only). */
+  archived?: boolean;
 }
 
 export class SteamAdapter {
@@ -132,7 +229,11 @@ export class SteamAdapter {
   }
 
   async getOwnedGames(steamId: string): Promise<SteamGame[]> {
-    const url = `${this.baseUrl}/IPlayerService/GetOwnedGames/v1/?key=${this.apiKey}&steamid=${steamId}&include_appinfo=1&include_played_free_games=1`;
+    // include_family_licenses is an undocumented Steam parameter that also
+    // returns games shared through Steam Families and flags them with
+    // family_shared: true. If Steam ignores it, those games still arrive via
+    // play history and are classified as played_history.
+    const url = `${this.baseUrl}/IPlayerService/GetOwnedGames/v1/?key=${this.apiKey}&steamid=${steamId}&include_appinfo=1&include_played_free_games=1&include_family_licenses=1`;
     
     return rateLimiter.executeWithRetry(
       'steam',
@@ -271,6 +372,47 @@ export class SteamAdapter {
     }
   }
 
+  /**
+   * Fetch global achievement unlock percentages for an app.
+   * This is the data Steam uses to mark rare achievements (< 10% of players).
+   * Public endpoint — no API key required. Returns an empty map on failure so
+   * a rarity lookup can never break a library sync.
+   */
+  async getGlobalAchievementPercentages(appId: number): Promise<Map<string, number>> {
+    const url = `${this.baseUrl}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appId}`;
+
+    try {
+      return await rateLimiter.executeWithRetry(
+        'steam',
+        async () => {
+          const response = await fetch(url);
+          if (response.status === 429 || response.status >= 500) {
+            throw new Error(`Steam API ${response.status} for global achievement percentages appId=${appId}`);
+          }
+          if (!response.ok) return new Map<string, number>();
+
+          const data = await response.json() as any;
+          const list = data?.achievementpercentages?.achievements;
+          const percentages = new Map<string, number>();
+          if (Array.isArray(list)) {
+            for (const item of list) {
+              const name = typeof item?.name === 'string' ? item.name : undefined;
+              const percent = Number(item?.percent);
+              if (name && Number.isFinite(percent)) {
+                percentages.set(name, percent);
+              }
+            }
+          }
+          return percentages;
+        },
+        `globalach:${appId}`,
+      );
+    } catch (error) {
+      logger.debug({ error: String(error), appId }, 'Failed to fetch global achievement percentages');
+      return new Map();
+    }
+  }
+
   async getGameSchema(appId: number): Promise<SteamGameSchema | null> {
     const url = `${this.baseUrl}/ISteamUserStats/GetSchemaForGame/v2/?key=${this.apiKey}&appid=${appId}`;
     
@@ -389,6 +531,8 @@ export class SteamAdapter {
   private async getAchievementsWithGroups(steamId: string, appId: number): Promise<{
     totalAchievements: number;
     earnedAchievements: number;
+    archivedEarnedAchievements: number;
+    archivedAchievementIds: string[];
     hasGroups: boolean;
     achievementsData: SteamMappedAchievement[];
   } | null> {
@@ -398,32 +542,67 @@ export class SteamAdapter {
     }
 
     const groupMap = new Map<number, { name: string; order: number }>();
+    const archivedGroupIds = new Set<number>();
+    const developerOnlyGroupIds = new Set<number>();
     gameSet.groups.forEach((g, index) => {
       const gid = g.groupid ?? 0;
       const name = g.localized_name
         || (gid === 0 ? 'Base Game' : (g.dlcappid ? `DLC ${g.dlcappid}` : `Set ${gid}`));
       groupMap.set(gid, { name, order: g.order ?? index });
+      if (g.archived) archivedGroupIds.add(gid);
+      if (g.developeronly) developerOnlyGroupIds.add(gid);
     });
 
-    // Archived achievements are no longer visible/earnable in Steam — exclude
-    // them so totals match what the Steam client reports.
-    const visible = gameSet.achievements.filter((a) => !a.archived && !!a.internal_name);
+    // Developer-only sets are never shown to players. Archived achievements
+    // (and achievements in archived sets) are only visible to players who
+    // already unlocked them, so they are tracked separately from active ones.
+    const allAchievements = gameSet.achievements.filter(
+      (a) => !!a.internal_name && !developerOnlyGroupIds.has(a.groupid ?? 0),
+    );
+    const activeAchievements = allAchievements.filter(
+      (a) => !a.archived && !archivedGroupIds.has(a.groupid ?? 0),
+    );
+    const archivedAchievements = allAchievements.filter(
+      (a) => a.archived || archivedGroupIds.has(a.groupid ?? 0),
+    );
 
     const activeGroups = gameSet.groups.filter((g) => !g.archived && !g.developeronly);
     const hasGroups = activeGroups.length > 1;
 
     // A valid response with no achievements means the app has none — the caller
     // should not fall back to the legacy endpoints in this case.
-    if (visible.length === 0) {
+    if (activeAchievements.length === 0 && archivedAchievements.length === 0) {
       return {
         totalAchievements: 0,
         earnedAchievements: 0,
+        archivedEarnedAchievements: 0,
+        archivedAchievementIds: [],
         hasGroups: false,
         achievementsData: [],
       };
     }
 
-    const userSet = await this.getUserAchievements(steamId, appId);
+    // Fetch per-user unlock state and global rarity in parallel. Rarity is
+    // supplementary: a failure returns an empty map and never blocks the sync.
+    //
+    // GetUserAchievements omits archived achievements entirely, so when the
+    // schema has archived entries we also consult the legacy player endpoint,
+    // which still returns their achieved/unlock-time state.
+    const legacyAchievementsPromise = archivedAchievements.length > 0
+      ? this.getPlayerAchievements(steamId, appId).catch((error) => {
+          logger.warn({
+            error: error instanceof Error ? error.message : String(error),
+            appId,
+          }, 'Failed to fetch archived achievement unlock state');
+          return [] as SteamAchievement[];
+        })
+      : Promise.resolve([] as SteamAchievement[]);
+
+    const [userSet, globalPercentages, legacyAchievements] = await Promise.all([
+      this.getUserAchievements(steamId, appId),
+      this.getGlobalAchievementPercentages(appId),
+      legacyAchievementsPromise,
+    ]);
 
     const userMap = new Map<number, { unlocked: boolean; unlockTime?: number }>();
     for (const ua of userSet?.achievements ?? []) {
@@ -431,133 +610,349 @@ export class SteamAdapter {
       userMap.set(ua.internal_key, { unlocked: !!ua.unlocked, unlockTime: ua.unlock_time });
     }
 
-    // GetGameAchievements returns bare icon hashes (e.g. "abc123.jpg"), unlike
-    // GetSchemaForGame which returns fully-qualified URLs. Rebuild the CDN URL.
+    const legacyMap = new Map<string, SteamAchievement>();
+    for (const achievement of legacyAchievements) {
+      legacyMap.set(achievement.apiname, achievement);
+    }
+
+    // GetGameAchievements returns bare icon filenames (e.g. "abc123.jpg"),
+    // unlike GetSchemaForGame which returns fully-qualified URLs. Rebuild the
+    // CDN URL.
+    //
+    // Steam now serves modern achievement icons from the shared community
+    // assets host. The old steamcommunity/public/images/apps path still works
+    // for some older titles but returns 404 for newer achievements (for
+    // example Rust, PAYDAY 2 and Marauders), so use the current host first.
     const iconUrl = (value?: string): string | undefined => {
       if (!value) return undefined;
-      if (/^https?:\/\//i.test(value)) return value;
-      return `https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/${appId}/${value}`;
+      const normalized = value.trim();
+      if (!normalized) return undefined;
+      if (/^https?:\/\//i.test(normalized)) return normalized;
+      return `https://shared.akamai.steamstatic.com/community_assets/images/apps/${appId}/${normalized}`;
     };
 
-    let earnedAchievements = 0;
-    const achievementsData: SteamMappedAchievement[] = visible.map((a) => {
-      const key = a.internal_key;
+    const mapAchievement = (
+      achievement: SteamGameAchievementsResponse['achievements'][number],
+      archived: boolean,
+    ): SteamMappedAchievement => {
+      const key = achievement.internal_key;
       const user = key != null ? userMap.get(key) : undefined;
-      const unlocked = !!user?.unlocked;
-      if (unlocked) earnedAchievements++;
+      const legacy = archived ? legacyMap.get(achievement.internal_name as string) : undefined;
 
-      const gid = a.groupid ?? 0;
+      const unlocked = archived
+        ? legacy?.achieved === 1 || !!user?.unlocked
+        : !!user?.unlocked;
+      const unlockTimestamp = legacy?.achieved === 1 && legacy.unlocktime > 0
+        ? legacy.unlocktime
+        : user?.unlockTime;
+
+      const gid = achievement.groupid ?? 0;
       const group = groupMap.get(gid);
+
+      // GetGameAchievements includes a more precise player_percent_unlocked
+      // value than GetGlobalAchievementPercentagesForApp, which rounds very
+      // low values down to 0.0 (e.g. 0.1% becomes 0.0%). Prefer the schema
+      // value and fall back to the global endpoint when it is unavailable.
+      const schemaPercentRaw = achievement.player_percent_unlocked;
+      const schemaPercent = schemaPercentRaw == null || schemaPercentRaw === ''
+        ? undefined
+        : Number(schemaPercentRaw);
+      const globalPercent = schemaPercent !== undefined && Number.isFinite(schemaPercent)
+        ? schemaPercent
+        : globalPercentages.get(achievement.internal_name as string);
 
       return {
         appId,
-        achievementId: a.internal_name as string,
-        name: a.localized_name || (a.internal_name as string),
-        description: a.localized_desc || '',
+        achievementId: achievement.internal_name as string,
+        name: achievement.localized_name || (achievement.internal_name as string),
+        description: achievement.localized_desc || '',
         unlocked,
-        unlockTime: unlocked && user?.unlockTime ? new Date(user.unlockTime * 1000) : undefined,
-        icon: iconUrl(a.icon),
-        iconGray: iconUrl(a.icon_gray),
+        unlockTime: unlocked && unlockTimestamp ? new Date(unlockTimestamp * 1000) : undefined,
+        icon: iconUrl(achievement.icon),
+        iconGray: iconUrl(achievement.icon_gray),
         groupId: String(gid),
         groupName: group?.name ?? 'Base Game',
         groupOrder: group?.order ?? 0,
+        globalPercent,
+        archived,
       };
+    };
+
+    let earnedAchievements = 0;
+    const activeData = activeAchievements.map((achievement) => {
+      const mapped = mapAchievement(achievement, false);
+      if (mapped.unlocked) earnedAchievements++;
+      return mapped;
     });
 
+    let archivedEarnedAchievements = 0;
+    const archivedData = archivedAchievements.map((achievement) => {
+      const mapped = mapAchievement(achievement, true);
+      if (mapped.unlocked) archivedEarnedAchievements++;
+      return mapped;
+    }).filter((achievement) => achievement.unlocked);
+
     return {
-      totalAchievements: visible.length,
+      // Game totals only include currently obtainable achievements. Archived
+      // achievements are returned separately so the UI can show earned history
+      // without counting it toward completion.
+      totalAchievements: activeAchievements.length,
       earnedAchievements,
+      archivedEarnedAchievements,
+      archivedAchievementIds: archivedAchievements.map((a) => a.internal_name as string),
       hasGroups,
-      achievementsData,
+      achievementsData: [...activeData, ...archivedData],
     };
   }
 
   /**
-   * Resolve a display name for a game using the established fallback chain:
-   * owned-list name → Steam Store API → Steam Community hub → (optional) schema.
+   * Resolve a display name for a game using the fallback chain:
+   * existing name → Steam Store → Steam Community → SteamCMD PICS → schema.
    */
-  private async resolveGameName(game: SteamGame, schemaGameName?: string): Promise<string> {
-    let gameName = game.name || '';
-    if (!gameName) {
-      const storeDetails = await this.getAppDetails(game.appid);
-      if (storeDetails?.name) {
-        logger.info({ appId: game.appid, newName: storeDetails.name }, 'Resolved game name from Steam Store API');
-        gameName = storeDetails.name;
-      }
+  private async resolveGameName(
+    game: SteamGame,
+    schemaGameName?: string,
+    knownTitle?: string,
+  ): Promise<string> {
+    const steamName = cleanGameName(game.name);
+    if (steamName) return steamName;
+
+    const localName = cleanGameName(knownTitle);
+    if (localName) {
+      logger.debug({ appId: game.appid, name: localName }, 'Using local game title');
+      return localName;
     }
-    if (!gameName) {
-      const communityName = await this.getAppNameFromCommunity(game.appid);
+
+    return (await this.resolveGameNameByAppId(game.appid, undefined, schemaGameName)) ?? '';
+  }
+
+  /**
+   * Resolve a game name from an app ID. Returns null when every source fails;
+   * callers should preserve an existing valid title rather than store a
+   * placeholder.
+   */
+  async resolveGameNameByAppId(
+    appId: number,
+    initialName?: string,
+    schemaGameName?: string,
+  ): Promise<string | null> {
+    const initial = cleanGameName(initialName);
+    if (initial) return initial;
+
+    return queueGameNameResolution(async () => {
+      // 1. Steam Store. This is unavailable for most delisted apps.
+      const storeDetails = await this.getAppDetails(appId);
+      const storeName = cleanGameName(storeDetails?.name);
+      if (storeName) {
+        logger.info({ appId, newName: storeName }, 'Resolved game name from Steam Store API');
+        return storeName;
+      }
+
+      // 2. Steam Community hub. Includes many delisted games, but is
+      // rate-limited when many requests are sent in a short period.
+      const communityName = await this.getAppNameFromCommunity(appId);
       if (communityName) {
-        logger.info({ appId: game.appid, newName: communityName }, 'Resolved game name from Steam Community');
-        gameName = communityName;
+        logger.info({ appId, newName: communityName }, 'Resolved game name from Steam Community');
+        return communityName;
       }
-    }
-    if (!gameName && schemaGameName) {
-      gameName = schemaGameName;
-      if (gameName.length <= 4 || /^(test|placeholder|unknown|valvetestapp)/i.test(gameName)) {
-        logger.info({ appId: game.appid, schemaName: gameName }, 'Discarding suspicious schema game name');
-        gameName = '';
+
+      // 3. SteamCMD PICS data. This still exposes public names for many
+      // delisted and test apps that the Store API no longer lists.
+      const steamCmdName = await this.getAppNameFromSteamCmd(appId);
+      if (steamCmdName) {
+        logger.info({ appId, newName: steamCmdName }, 'Resolved game name from SteamCMD');
+        return steamCmdName;
       }
-    }
-    return gameName || `Unknown (${game.appid})`;
+
+      // 4. Schema name already fetched by the legacy achievement path.
+      const providedSchemaName = cleanGameName(schemaGameName);
+      if (providedSchemaName && !isSuspiciousSchemaName(providedSchemaName)) {
+        logger.info({ appId, newName: providedSchemaName }, 'Resolved game name from achievement schema');
+        return providedSchemaName;
+      }
+
+      // 5. Fetch the legacy schema name directly.
+      const schemaName = await this.getAppNameFromSchema(appId);
+      if (schemaName) {
+        logger.info({ appId, newName: schemaName }, 'Resolved game name from achievement schema');
+        return schemaName;
+      }
+
+      logger.warn({ appId }, 'Could not resolve Steam game name from any source');
+      return null;
+    });
   }
 
   /**
    * Fetch app details from the Steam Store API.
    * This is the most reliable source for game names — the community API schema
    * occasionally returns placeholder/test names for certain titles.
-   * Rate-limited to avoid Store API throttling.
    */
   async getAppDetails(appId: number): Promise<{ name: string } | null> {
-    const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&filters=basic`;
+    const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&filters=basic&l=english`;
 
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) return null;
-      const data = await response.json() as any;
-      const appData = data?.[String(appId)];
-      if (appData?.success && appData.data?.name) {
-        return { name: appData.data.name };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(10_000),
+          headers: {
+            'User-Agent': STEAM_BROWSER_USER_AGENT,
+            'Accept': 'application/json',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        });
+
+        if (response.status === 429 || response.status >= 500) {
+          if (attempt === 0) {
+            await sleep(STEAM_STORE_RETRY_DELAY_MS);
+            continue;
+          }
+          return null;
+        }
+        if (!response.ok) return null;
+
+        const data = await response.json() as any;
+        const appData = data?.[String(appId)];
+        if (appData?.success && appData.data?.name) {
+          const name = cleanGameName(appData.data.name);
+          return name ? { name } : null;
+        }
+        return null;
+      } catch (error) {
+        if (attempt === 0) {
+          await sleep(STEAM_STORE_RETRY_DELAY_MS);
+          continue;
+        }
+        logger.debug({ error: String(error), appId }, 'Steam Store appdetails lookup failed');
+        return null;
       }
-      return null;
-    } catch (error) {
-      logger.debug({ error: String(error), appId }, 'Steam Store appdetails lookup failed');
-      return null;
     }
+
+    return null;
   }
 
   /**
    * Look up a game name from the Steam Community hub page.
    * Works for delisted/removed games that the Store API no longer returns,
    * as community hub pages typically persist after delisting.
+   *
+   * Requests are serialized and throttled because Steam Community rate-limits
+   * bursts with HTTP 429.
    */
   private async getAppNameFromCommunity(appId: number): Promise<string | null> {
-    const url = `https://steamcommunity.com/app/${appId}`;
+    return queueCommunityNameRequest(async () => {
+      const url = `https://steamcommunity.com/app/${appId}/?l=english`;
+      const maxAttempts = STEAM_COMMUNITY_RETRY_DELAYS_MS.length + 1;
 
-    try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(10_000),
-        redirect: 'follow',
-      });
-      if (!response.ok) return null;
-      const html = await response.text();
-      // The page title follows the pattern: "Steam Community :: Game Name"
-      const match = html.match(/<title>\s*Steam Community\s*::\s*(.+?)\s*<\/title>/i);
-      if (match?.[1]) {
-        const name = match[1].trim();
-        // Ignore generic error/redirect pages
-        if (name && name !== 'Error' && name !== 'Steam Community') {
-          return name;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(10_000),
+            redirect: 'follow',
+            headers: {
+              'User-Agent': STEAM_BROWSER_USER_AGENT,
+              'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+          });
+
+          if (response.status === 429 || response.status === 403 || response.status >= 500) {
+            if (attempt < maxAttempts - 1) {
+              const retryAfterMs = parseRetryAfterMs(response.headers?.get?.('retry-after'));
+              const delay = Math.max(
+                retryAfterMs,
+                STEAM_COMMUNITY_RETRY_DELAYS_MS[attempt] ?? 0,
+              );
+              logger.debug(
+                { appId, status: response.status, attempt, delay },
+                'Steam Community name lookup throttled, retrying',
+              );
+              await sleep(delay);
+              continue;
+            }
+            return null;
+          }
+
+          if (!response.ok) return null;
+
+          const html = await response.text();
+          // The page title follows the pattern: "Steam Community :: Game Name".
+          // Also accept og:title because some pages render it more reliably.
+          const titleMatch = html.match(/<title[^>]*>\s*Steam Community\s*::\s*(.+?)\s*<\/title>/i);
+          const ogTitleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)["']/i)
+            ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:title["']/i);
+
+          const name = cleanGameName(titleMatch?.[1] ?? ogTitleMatch?.[1]);
+          if (name) return name;
+          return null;
+        } catch (error) {
+          if (attempt < maxAttempts - 1) {
+            await sleep(STEAM_COMMUNITY_RETRY_DELAYS_MS[attempt] ?? 0);
+            continue;
+          }
+          logger.debug({ error: String(error), appId }, 'Steam Community name lookup failed');
+          return null;
         }
       }
+
       return null;
+    });
+  }
+
+  /**
+   * Look up a game name from SteamCMD PICS app info.
+   * Useful for delisted apps that still have public PICS data.
+   */
+  private async getAppNameFromSteamCmd(appId: number): Promise<string | null> {
+    try {
+      const response = await fetch(`https://api.steamcmd.net/v1/info/${appId}`, {
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          'User-Agent': STEAM_BROWSER_USER_AGENT,
+          'Accept': 'application/json',
+        },
+      });
+      if (!response.ok) return null;
+
+      const data = await response.json() as any;
+      const rawName = data?.data?.[String(appId)]?.common?.name;
+      return cleanGameName(rawName);
     } catch (error) {
-      logger.debug({ error: String(error), appId }, 'Steam Community name lookup failed');
+      logger.debug({ error: String(error), appId }, 'SteamCMD name lookup failed');
       return null;
     }
   }
 
-  async syncGamesAndAchievements(steamId: string, syncOperation?: any, knownGameIds?: number[]): Promise<{
+  /**
+   * Look up a game name from the legacy achievement schema.
+   * This is an official fallback for many delisted games with achievements.
+   */
+  private async getAppNameFromSchema(appId: number): Promise<string | null> {
+    try {
+      const schema = await this.getGameSchema(appId);
+      const name = cleanGameName(schema?.gameName);
+      if (!name) return null;
+
+      if (isSuspiciousSchemaName(name)) {
+        logger.info({ appId, schemaName: name }, 'Discarding suspicious schema game name');
+        return null;
+      }
+
+      return name;
+    } catch (error) {
+      logger.debug({ error: String(error), appId }, 'Steam schema name lookup failed');
+      return null;
+    }
+  }
+
+  async syncGamesAndAchievements(
+    steamId: string,
+    syncOperation?: any,
+    knownGameIds?: number[],
+    progress?: SyncProgressTracker,
+    historicalGameIds?: number[],
+    knownGameTitles?: Map<string, string>,
+  ): Promise<{
     games: Array<{
       appId: number;
       name: string;
@@ -566,9 +961,10 @@ export class SteamAdapter {
       totalAchievements: number;
       earnedAchievements: number;
       iconHash?: string;
-      ownershipSource?: 'owned' | 'played_history';
+      ownershipSource?: 'owned' | 'family_shared' | 'played_history';
       achievementsFetchFailed?: boolean;
       hasAchievementGroups?: boolean;
+      archivedAchievementIds?: string[];
     }>;
     achievements: Array<{
       appId: number;
@@ -582,6 +978,8 @@ export class SteamAdapter {
       groupId?: string;
       groupName?: string;
       groupOrder?: number;
+      globalPercent?: number;
+      archived?: boolean;
     }>;
     adaptiveStats?: {
       finalBatchSize: number;
@@ -589,6 +987,8 @@ export class SteamAdapter {
       finalDelay: number;
     };
   }> {
+    const historicalGameIdSet = new Set(historicalGameIds ?? []);
+
     // Fetch owned games with performance monitoring
     const ownedGames = await performanceMonitor.measureApiCall(
       'steam.getOwnedGames',
@@ -621,10 +1021,10 @@ export class SteamAdapter {
     // Merge all game sources, deduplicating by appId.
     // Priority: owned games first (have full data), then play-time history, then recent, then known.
     const gameMap = new Map<number, SteamGame>();
-    const ownershipSourceMap = new Map<number, 'owned' | 'played_history'>();
+    const ownershipSourceMap = new Map<number, 'owned' | 'family_shared' | 'played_history'>();
     for (const g of ownedGames) {
       gameMap.set(g.appid, g);
-      ownershipSourceMap.set(g.appid, 'owned');
+      ownershipSourceMap.set(g.appid, g.family_shared ? 'family_shared' : 'owned');
     }
     for (const g of playedGamesHistory) {
       if (!gameMap.has(g.appid)) {
@@ -659,6 +1059,17 @@ export class SteamAdapter {
       await syncOperation.save();
       logger.info({ syncOperationId: syncOperation._id, totalGames: games.length }, 'Set totalGames for progress tracking');
     }
+
+    // The library is now known, so the achievement-fetch phase can report an
+    // exact denominator for the rest of the discovery work.
+    if (progress) {
+      await progress.begin(
+        'achievements',
+        games.length,
+        `Fetching achievement data... (0/${games.length})`,
+        { totalGames: games.length },
+      );
+    }
     
     const result: {
       games: Array<{
@@ -669,9 +1080,10 @@ export class SteamAdapter {
         totalAchievements: number;
         earnedAchievements: number;
         iconHash?: string;
-        ownershipSource?: 'owned' | 'played_history';
+        ownershipSource?: 'owned' | 'family_shared' | 'played_history';
         achievementsFetchFailed?: boolean;
         hasAchievementGroups?: boolean;
+        archivedAchievementIds?: string[];
       }>;
       achievements: Array<{
         appId: number;
@@ -685,6 +1097,8 @@ export class SteamAdapter {
         groupId?: string;
         groupName?: string;
         groupOrder?: number;
+        globalPercent?: number;
+        archived?: boolean;
       }>;
     } = { games: [], achievements: [] };
 
@@ -719,6 +1133,7 @@ export class SteamAdapter {
             batch.map(async (game) => {
               try {
                 const ownershipSource = ownershipSourceMap.get(game.appid);
+                const knownTitle = knownGameTitles?.get(String(game.appid));
 
                 // Prefer the modern group-aware IPlayerService endpoints. They are
                 // the only source of achievement sets (base game vs DLC/updates).
@@ -733,30 +1148,38 @@ export class SteamAdapter {
 
                 if (modern) {
                   // Games with no unlocked achievements are normally filtered out
-                  // (matching the legacy path). The exception is games the player
-                  // has in their play history but no longer owns (refunded,
-                  // limited-time free-to-play, or removed from family sharing) —
-                  // those are surfaced with a "revoked license" notice so the
-                  // user understands why no achievement data could be loaded.
+                  // (matching the legacy path). Exceptions:
+                  // - games the player has in their play history but no longer
+                  //   owns (refunded, limited-time free-to-play, or removed from
+                  //   family sharing), surfaced with a "revoked license" notice;
+                  // - games with archived achievements the player earned;
+                  // - games with locally known historical unlocks, so previous
+                  //   progress is not lost when Steam stops exposing it.
                   const fetchFailed =
                     modern.earnedAchievements === 0 &&
+                    modern.archivedEarnedAchievements === 0 &&
                     modern.totalAchievements > 0 &&
                     ownershipSource === 'played_history';
+                  const hasHistoricalUnlocks = historicalGameIdSet.has(game.appid);
+                  const hasEarnedAchievements =
+                    modern.earnedAchievements > 0 || modern.archivedEarnedAchievements > 0;
 
-                  if (modern.earnedAchievements === 0 && !fetchFailed) {
+                  if (!hasEarnedAchievements && !fetchFailed && !hasHistoricalUnlocks) {
                     return null;
                   }
 
-                  const gameName = await this.resolveGameName(game);
+                  const gameName = await this.resolveGameName(game, undefined, knownTitle);
 
                   logger.debug({
                     appId: game.appid,
                     name: gameName,
                     totalAchievements: modern.totalAchievements,
                     earnedAchievements: modern.earnedAchievements,
+                    archivedEarnedAchievements: modern.archivedEarnedAchievements,
                     hasAchievementGroups: modern.hasGroups,
                     ownershipSource,
                     achievementsFetchFailed: fetchFailed,
+                    hasHistoricalUnlocks,
                   }, 'Found game with unlocked achievements (group-aware)');
 
                   const gameData = {
@@ -770,6 +1193,7 @@ export class SteamAdapter {
                     ownershipSource,
                     hasAchievementGroups: modern.hasGroups || undefined,
                     achievementsFetchFailed: fetchFailed || undefined,
+                    archivedAchievementIds: modern.archivedAchievementIds,
                   };
 
                   return { game: gameData, achievements: modern.achievementsData };
@@ -777,7 +1201,7 @@ export class SteamAdapter {
 
                 // ---- Legacy path (no achievement-set support) ----
                 // Fetch achievements and schema with performance monitoring and adaptive concurrency
-                const [playerAchievements, gameSchema] = await Promise.all([
+                const [playerAchievements, gameSchema, globalPercentages] = await Promise.all([
                   concurrencyController.execute(async () => 
                     performanceMonitor.measureApiCall(
                       `steam.getPlayerAchievements:${game.appid}`,
@@ -790,6 +1214,12 @@ export class SteamAdapter {
                       async () => this.getGameSchema(game.appid)
                     )
                   ),
+                  concurrencyController.execute(async () =>
+                    performanceMonitor.measureApiCall(
+                      `steam.getGlobalAchievementPercentages:${game.appid}`,
+                      async () => this.getGlobalAchievementPercentages(game.appid)
+                    )
+                  ),
                 ]);
 
                 const schemaTotalAchievements = gameSchema?.availableGameStats?.achievements?.length || 0;
@@ -800,9 +1230,11 @@ export class SteamAdapter {
                 const achievementsFetchFailed = playerAchievements.length === 0 && schemaTotalAchievements > 0;
 
                 // Skip games where the user hasn't unlocked any achievements AND the
-                // achievement fetch didn't fail.  When the fetch failed (revoked license),
-                // we still want the game to appear in the list so the user gets feedback.
-                if (earnedAchievements === 0 && !achievementsFetchFailed) {
+                // achievement fetch didn't fail. When the fetch failed (revoked license)
+                // or the game has known historical unlocks, we still want the game to
+                // appear so the user gets feedback / keeps earned history.
+                const hasHistoricalUnlocks = historicalGameIdSet.has(game.appid);
+                if (earnedAchievements === 0 && !achievementsFetchFailed && !hasHistoricalUnlocks) {
                   return null;
                 }
 
@@ -825,7 +1257,7 @@ export class SteamAdapter {
                 // 2. Steam Store API (reliable for F2P, early access, family-shared games)
                 // 3. Steam Community hub page (persists for delisted/removed games)
                 // 4. GetSchemaForGame (last resort — may return outdated or test names)
-                const gameName = await this.resolveGameName(game, gameSchema?.gameName);
+                const gameName = await this.resolveGameName(game, gameSchema?.gameName, knownTitle);
 
                 const gameData = {
                   appId: game.appid,
@@ -857,6 +1289,7 @@ export class SteamAdapter {
                     unlockTime: undefined,
                     icon: schemaAch.icon,
                     iconGray: schemaAch.icongray,
+                    globalPercent: globalPercentages.get(schemaAch.name),
                   }));
                 } else {
                   achievementsData = playerAchievements.map((achievement) => {
@@ -870,6 +1303,7 @@ export class SteamAdapter {
                       unlockTime: achievement.unlocktime ? new Date(achievement.unlocktime * 1000) : undefined,
                       icon: metadata?.icon,
                       iconGray: metadata?.icongray,
+                      globalPercent: globalPercentages.get(achievement.apiname),
                     };
                   });
                 }
@@ -906,14 +1340,22 @@ export class SteamAdapter {
           throw new Error('Sync cancelled by user');
         }
         
-        // Atomic update after every batch for real-time progress tracking
-        // This ensures the most up-to-date progress is visible to users via polling
-        await SyncOperation.findByIdAndUpdate(syncOperation._id, {
-          gamesProcessed: processedCount
-        });
-        
         // Update in-memory copy for accurate final stats
         syncOperation.gamesProcessed = processedCount;
+
+        if (progress) {
+          await progress.update(
+            processedCount,
+            `Fetching achievement data... (${processedCount}/${games.length})`,
+            { gamesProcessed: processedCount },
+          );
+        } else {
+          // Atomic update after every batch for real-time progress tracking
+          // (legacy callers that do not use the progress tracker)
+          await SyncOperation.findByIdAndUpdate(syncOperation._id, {
+            gamesProcessed: processedCount
+          });
+        }
         
         logger.debug({ 
           syncOperationId: syncOperation._id,
@@ -974,6 +1416,7 @@ export class SteamAdapter {
     games: Array<{ appId: number; name: string }>,
     syncOperation: any,
     steamGridDBAdapter: SteamGridDBAdapter | null,
+    progress?: SyncProgressTracker,
   ): Promise<Map<number, { capsuleImagePath?: string; iconImagePath?: string; heroImagePath?: string }>> {
     const concurrencyController = new AdaptiveConcurrencyController(
       syncOperation.adaptiveParams.concurrency,
@@ -982,9 +1425,78 @@ export class SteamAdapter {
 
     logger.info({ total: games.length, syncOperationId: syncOperation._id }, 'Starting Steam game image downloads');
 
+    // Pre-flight: check the local cache for every game before starting the
+    // phase. This lets us report exactly how many games actually need a
+    // network download, and avoids saying "Downloading game images..." on a
+    // repeat sync where every image is already cached.
+    let gamesToDownload = games;
+    const cachedGameImages = new Map<number, {
+      capsuleImagePath?: string;
+      iconImagePath?: string;
+      heroImagePath?: string;
+    }>();
+
+    if (progress) {
+      const missing: typeof games = [];
+      logger.info(
+        { total: games.length, syncOperationId: syncOperation._id },
+        'Checking local Steam game image cache',
+      );
+
+      for (let index = 0; index < games.length; index++) {
+        const game = games[index];
+        const cached = imageStorage.checkCachedGameImages('steam', game.appId.toString());
+        if (cached.capsuleImagePath && cached.iconImagePath && cached.heroImagePath) {
+          cachedGameImages.set(game.appId, cached);
+        } else {
+          missing.push(game);
+        }
+
+        if ((index + 1) % 100 === 0 && index + 1 < games.length) {
+          logger.info(
+            { checked: index + 1, total: games.length, cached: cachedGameImages.size },
+            'Steam game image cache check progress',
+          );
+          // Yield so logs flush and the event loop stays responsive on large
+          // libraries / slow NAS storage.
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      }
+
+      logger.info(
+        {
+          total: games.length,
+          cached: cachedGameImages.size,
+          missing: missing.length,
+          syncOperationId: syncOperation._id,
+        },
+        'Steam game image cache check complete',
+      );
+
+      gamesToDownload = missing;
+
+      await progress.begin(
+        'game-images',
+        missing.length,
+        missing.length === 0
+          ? 'Game images already up to date'
+          : `Downloading game images... (0/${missing.length})`,
+        { imagesCompleted: cachedGameImages.size },
+      );
+
+      if (missing.length === 0) {
+        await progress.complete('Game images already up to date', {
+          imagesCompleted: games.length,
+        });
+        return new Map(games.map((game) => [game.appId, cachedGameImages.get(game.appId)!]));
+      }
+    }
+
+    let imagesCompleted = 0;
+
     const gameImageResults = await Promise.all(
-      games.map((game) =>
-        concurrencyController.execute(async () => {
+      gamesToDownload.map(async (game) => {
+        const result = await concurrencyController.execute(async () => {
           let imagePath: string | undefined;
 
           // Priority 1: Check for any existing local files first (grid, header, or capsule)
@@ -1131,33 +1643,138 @@ export class SteamAdapter {
           ]);
 
           return { appId: game.appId, capsuleImagePath: imagePath, heroImagePath, iconImagePath };
-        }),
-      ),
+        });
+
+        imagesCompleted++;
+        if (progress && (imagesCompleted % 10 === 0 || imagesCompleted === gamesToDownload.length)) {
+          await progress.update(
+            imagesCompleted,
+            `Downloading game images... (${imagesCompleted}/${gamesToDownload.length})`,
+            { imagesCompleted: cachedGameImages.size + imagesCompleted },
+          );
+        }
+
+        return result;
+      }),
     );
 
     // Update imagesCompleted count on the sync operation
-    const imagesDownloaded = gameImageResults.filter((r) => r.capsuleImagePath).length;
-    await SyncOperation.updateOne(
-      { _id: syncOperation._id },
-      { $set: { imagesCompleted: imagesDownloaded } },
-    );
+    const imagesDownloaded = gameImageResults.filter((r) => r.capsuleImagePath).length + cachedGameImages.size;
+    const gameImageMap = new Map<number, {
+      capsuleImagePath?: string;
+      iconImagePath?: string;
+      heroImagePath?: string;
+    }>();
 
-    const gameImageMap = new Map(gameImageResults.map((r) => [r.appId, {
-      capsuleImagePath: r.capsuleImagePath,
-      iconImagePath: r.iconImagePath,
-      heroImagePath: r.heroImagePath,
-    }]));
+    for (const [appId, paths] of cachedGameImages) {
+      gameImageMap.set(appId, paths);
+    }
+    for (const result of gameImageResults) {
+      gameImageMap.set(result.appId, {
+        capsuleImagePath: result.capsuleImagePath,
+        iconImagePath: result.iconImagePath,
+        heroImagePath: result.heroImagePath,
+      });
+    }
+
+    if (progress) {
+      await progress.complete('Game images ready', { imagesCompleted: imagesDownloaded });
+    } else {
+      await SyncOperation.updateOne(
+        { _id: syncOperation._id },
+        { $set: { imagesCompleted: imagesDownloaded } },
+      );
+    }
+
     logger.info({ total: games.length, syncOperationId: syncOperation._id }, 'All Steam game images downloaded');
     return gameImageMap;
   }
 
   /**
+   * Convert a current shared community-asset URL back to the legacy CDN path.
+   * Steam serves modern achievement icons from
+   * `shared.akamai.steamstatic.com/community_assets/images/apps/...`, while
+   * older icons may only exist on the legacy
+   * `cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/...` path.
+   */
+  private toLegacySteamCommunityImageUrl(url: string, appId: number): string | undefined {
+    try {
+      const parsed = new URL(url);
+      const marker = '/community_assets/images/apps/';
+      const index = parsed.pathname.indexOf(marker);
+      if (index === -1) return undefined;
+
+      const filename = parsed.pathname.slice(index + marker.length).split('/').pop();
+      if (!filename) return undefined;
+
+      return `https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/${appId}/${filename}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Download a Steam achievement image, trying the current shared CDN first
+   * and falling back to the legacy community image path when needed.
+   */
+  private async downloadSteamAchievementImage(
+    url: string,
+    appId: number,
+    achievementId: string,
+    imageType: 'icon' | 'iconGray',
+  ): Promise<string | undefined> {
+    try {
+      return await imageStorage.downloadAndStore(
+        url, 'steam', appId.toString(), achievementId, imageType,
+      );
+    } catch (primaryError) {
+      const primaryMessage = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      const legacyUrl = this.toLegacySteamCommunityImageUrl(url, appId);
+
+      if (legacyUrl) {
+        try {
+          logger.debug(
+            { appId, achievementId, imageType, primaryUrl: url, legacyUrl },
+            'Current Steam image URL failed — retrying legacy CDN path',
+          );
+          return await imageStorage.downloadAndStore(
+            legacyUrl, 'steam', appId.toString(), achievementId, imageType,
+          );
+        } catch (fallbackError) {
+          const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+          logger.warn(
+            {
+              appId,
+              achievementId,
+              imageType,
+              primaryUrl: url,
+              legacyUrl,
+              primaryError: primaryMessage,
+              fallbackError: fallbackMessage,
+            },
+            'Failed to download Steam image from both CDN paths',
+          );
+          return imageStorage.checkLocalFile('steam', appId.toString(), achievementId, imageType);
+        }
+      }
+
+      logger.warn({ appId, achievementId, imageType, error: primaryMessage }, 'Failed to download Steam image');
+      return imageStorage.checkLocalFile('steam', appId.toString(), achievementId, imageType);
+    }
+  }
+
+  /**
    * Download achievement icons with adaptive concurrency control.
-   * Updates syncOperation progress every 50 icons.
+   *
+   * The local cache is checked before the phase starts so the reported total is
+   * the number of achievement icons that actually need downloading. A repeat
+   * sync with a warm cache therefore completes this phase instantly instead of
+   * pretending to download every icon again.
    */
   async downloadAchievementIcons(
     achievements: Array<{ appId: number; achievementId: string; icon?: string; iconGray?: string }>,
     syncOperation: any,
+    progress?: SyncProgressTracker,
   ): Promise<{
     iconMap: Map<string, { iconPath?: string; iconGrayPath?: string }>;
     completed: number;
@@ -1171,23 +1788,104 @@ export class SteamAdapter {
 
     let completed = 0;
     let failed = 0;
+    const iconMap = new Map<string, { iconPath?: string; iconGrayPath?: string }>();
+
+    let achievementsToDownload = achievements;
+    if (progress) {
+      const missing: typeof achievements = [];
+      logger.info(
+        { total: achievements.length, syncOperationId: syncOperation._id },
+        'Checking Steam achievement icon cache',
+      );
+
+      // Group by app so we read each game image directory only once. A Steam
+      // library can easily contain tens of thousands of achievements; doing
+      // two directory scans per achievement made this preflight very slow on
+      // NAS/WSL setups.
+      const achievementsByApp = new Map<number, typeof achievements>();
+      for (const achievement of achievements) {
+        const appAchievements = achievementsByApp.get(achievement.appId);
+        if (appAchievements) {
+          appAchievements.push(achievement);
+        } else {
+          achievementsByApp.set(achievement.appId, [achievement]);
+        }
+      }
+
+      for (const [appId, appAchievements] of achievementsByApp) {
+        const checks: Array<{ achievementId: string; imageType: 'icon' | 'iconGray' }> = [];
+        for (const achievement of appAchievements) {
+          checks.push({ achievementId: achievement.achievementId, imageType: 'icon' });
+          checks.push({ achievementId: achievement.achievementId, imageType: 'iconGray' });
+        }
+
+        const cachedPaths = imageStorage.checkLocalFiles('steam', appId.toString(), checks);
+
+        appAchievements.forEach((achievement, index) => {
+          const key = `${achievement.appId}:${achievement.achievementId}`;
+          const iconPath = cachedPaths[index * 2];
+          const iconGrayPath = cachedPaths[index * 2 + 1];
+
+          const needsIcon = !!achievement.icon && !iconPath;
+          const needsGray = !!achievement.iconGray && !iconGrayPath;
+
+          if (needsIcon || needsGray) {
+            missing.push(achievement);
+          } else {
+            iconMap.set(key, { iconPath, iconGrayPath });
+          }
+        });
+      }
+
+      achievementsToDownload = missing;
+
+      logger.info(
+        {
+          total: achievements.length,
+          applications: achievementsByApp.size,
+          cachedAchievements: iconMap.size,
+          missingAchievements: missing.length,
+          syncOperationId: syncOperation._id,
+        },
+        'Steam achievement icon cache check complete',
+      );
+
+      await progress.begin(
+        'icons',
+        missing.length,
+        missing.length === 0
+          ? 'Achievement icons already up to date'
+          : `Downloading achievement icons... (0/${missing.length})`,
+        {
+          iconDownloadsPending: achievements.length,
+          iconDownloadsCompleted: iconMap.size,
+          iconDownloadsFailed: 0,
+        },
+      );
+
+      if (missing.length === 0) {
+        await progress.complete('Achievement icons already up to date', {
+          iconDownloadsPending: achievements.length,
+          iconDownloadsCompleted: achievements.length,
+          iconDownloadsFailed: 0,
+        });
+        return { iconMap, completed: achievements.length, failed: 0 };
+      }
+    }
 
     const iconResults = await Promise.all(
-      achievements.map((achievement) =>
-        concurrencyController.execute(async () => {
+      achievementsToDownload.map(async (achievement) => {
+        const result = await concurrencyController.execute(async () => {
           const downloads: Promise<string | undefined>[] = [];
 
           if (achievement.icon) {
             downloads.push(
-              imageStorage
-                .downloadAndStore(
-                  achievement.icon, 'steam', achievement.appId.toString(), achievement.achievementId, 'icon',
-                )
-                .catch((error) => {
-                  const errorMessage = error instanceof Error ? error.message : String(error);
-                  logger.warn({ error: errorMessage, appId: achievement.appId, achievementId: achievement.achievementId }, 'Failed to download icon');
-                  return imageStorage.checkLocalFile('steam', achievement.appId.toString(), achievement.achievementId, 'icon');
-                }),
+              this.downloadSteamAchievementImage(
+                achievement.icon,
+                achievement.appId,
+                achievement.achievementId,
+                'icon',
+              ),
             );
           } else {
             downloads.push(Promise.resolve(undefined));
@@ -1195,15 +1893,12 @@ export class SteamAdapter {
 
           if (achievement.iconGray) {
             downloads.push(
-              imageStorage
-                .downloadAndStore(
-                  achievement.iconGray, 'steam', achievement.appId.toString(), achievement.achievementId, 'iconGray',
-                )
-                .catch((error) => {
-                  const errorMessage = error instanceof Error ? error.message : String(error);
-                  logger.warn({ error: errorMessage, appId: achievement.appId, achievementId: achievement.achievementId }, 'Failed to download iconGray');
-                  return imageStorage.checkLocalFile('steam', achievement.appId.toString(), achievement.achievementId, 'iconGray');
-                }),
+              this.downloadSteamAchievementImage(
+                achievement.iconGray,
+                achievement.appId,
+                achievement.achievementId,
+                'iconGray',
+              ),
             );
           } else {
             downloads.push(Promise.resolve(undefined));
@@ -1211,21 +1906,6 @@ export class SteamAdapter {
 
           try {
             const [iconPath, iconGrayPath] = await Promise.all(downloads);
-            completed++;
-
-            if (completed % 50 === 0 || completed === achievements.length) {
-              await SyncOperation.findByIdAndUpdate(syncOperation._id, {
-                iconDownloadsCompleted: completed,
-                iconDownloadsFailed: failed,
-              });
-              logger.info({
-                completed,
-                total: achievements.length,
-                progress: `${Math.round((completed / achievements.length) * 100)}%`,
-                syncOperationId: syncOperation._id,
-              }, 'Achievement icon download progress');
-            }
-
             return {
               key: `${achievement.appId}:${achievement.achievementId}`,
               iconPath,
@@ -1235,15 +1915,50 @@ export class SteamAdapter {
             failed++;
             return null;
           }
-        }),
-      ),
+        });
+
+        completed++;
+        if (progress && (completed % 50 === 0 || completed === achievementsToDownload.length)) {
+          await progress.update(
+            completed,
+            `Downloading achievement icons... (${completed}/${achievementsToDownload.length})`,
+            {
+              iconDownloadsCompleted: iconMap.size + completed,
+              iconDownloadsFailed: failed,
+            },
+          );
+        } else if (!progress && (completed % 50 === 0 || completed === achievements.length)) {
+          await SyncOperation.findByIdAndUpdate(syncOperation._id, {
+            iconDownloadsCompleted: completed,
+            iconDownloadsFailed: failed,
+          });
+          logger.info({
+            completed,
+            total: achievements.length,
+            progress: `${Math.round((completed / achievements.length) * 100)}%`,
+            syncOperationId: syncOperation._id,
+          }, 'Achievement icon download progress');
+        }
+
+        return result;
+      }),
     );
 
-    const iconMap = new Map(
-      iconResults
-        .filter((r): r is NonNullable<typeof r> => r !== null)
-        .map((r) => [r.key, { iconPath: r.iconPath, iconGrayPath: r.iconGrayPath }]),
-    );
+    for (const result of iconResults) {
+      if (!result) continue;
+      iconMap.set(result.key, {
+        iconPath: result.iconPath,
+        iconGrayPath: result.iconGrayPath,
+      });
+    }
+
+    if (progress) {
+      await progress.complete('Achievement icons ready', {
+        iconDownloadsPending: achievements.length,
+        iconDownloadsCompleted: Math.max(0, achievements.length - failed),
+        iconDownloadsFailed: failed,
+      });
+    }
 
     logger.info({
       totalAchievements: achievements.length,
@@ -1253,7 +1968,7 @@ export class SteamAdapter {
       syncOperationId: syncOperation._id,
     }, 'Steam achievement icon download completed');
 
-    return { iconMap, completed, failed };
+    return { iconMap, completed: Math.max(0, achievements.length - failed), failed };
   }
 
   /**

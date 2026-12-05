@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../../../services/apiClient';
 import TrophyIcon from '../../../../components/TrophyIcon';
 import TrophyCounts from '../../../../components/TrophyCounts';
+import AchievementRarity from '../../../../components/AchievementRarity';
+import { isPlatformListUrl } from '../../../../lib/navigation';
 
 interface Game {
   _id: string;
@@ -22,6 +24,8 @@ interface Game {
   trophySilver?: number | null;
   trophyGold?: number | null;
   trophyPlatinum?: number | null;
+  /** PlayStation: true when the game defines a Platinum trophy. */
+  hasPlatinum?: boolean;
   hasAchievementGroups?: boolean;
 }
 
@@ -36,6 +40,10 @@ interface Achievement {
   trophyGrade?: 'bronze' | 'silver' | 'gold' | 'platinum' | null;
   isHidden?: boolean;
   gamerscore?: number | null;
+  /** Percentage of PSN users who earned this trophy. */
+  globalPercent?: number;
+  /** Platform rarity label: Ultra Rare, Very Rare, Rare, Common. */
+  rarityCategory?: string;
   groupId?: string;
   groupName?: string;
   groupOrder?: number;
@@ -67,6 +75,14 @@ interface TrophyGroup {
   items: Achievement[];
 }
 
+function sortPlatinumFirst(achievements: Achievement[]): Achievement[] {
+  return [...achievements].sort((a, b) => {
+    const aPriority = a.trophyGrade === 'platinum' ? 0 : 1;
+    const bPriority = b.trophyGrade === 'platinum' ? 0 : 1;
+    return aPriority - bPriority;
+  });
+}
+
 function groupTrophies(achievements: Achievement[]): TrophyGroup[] {
   const map = new Map<string, TrophyGroup>();
   for (const achievement of achievements) {
@@ -87,7 +103,7 @@ function groupTrophies(achievements: Achievement[]): TrophyGroup[] {
 function TrophyCard({ trophy, locked = false }: { trophy: Achievement; locked?: boolean }) {
   if (locked) {
     return (
-      <div className="flex items-start gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
+      <div className="flex items-center gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
         <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
           {/* PSN stores a single icon URL; lock state uses CSS grayscale */}
           {trophy.iconPath || trophy.iconGrayPath ? (
@@ -113,13 +129,19 @@ function TrophyCard({ trophy, locked = false }: { trophy: Achievement; locked?: 
           {trophy.isHidden && !trophy.unlockedAt && (
             <p className="mt-1 text-sm italic text-gray-600">Secret trophy</p>
           )}
+          <AchievementRarity
+            globalPercent={trophy.globalPercent}
+            rarityCategory={trophy.rarityCategory}
+            muted
+            platform="playstation"
+          />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
         {trophy.iconPath ? (
           <img
@@ -139,6 +161,11 @@ function TrophyCard({ trophy, locked = false }: { trophy: Achievement; locked?: 
         {trophy.description && (
           <p className="mt-1 text-sm text-gray-400">{trophy.description}</p>
         )}
+        <AchievementRarity
+          globalPercent={trophy.globalPercent}
+          rarityCategory={trophy.rarityCategory}
+          platform="playstation"
+        />
         {trophy.unlockedAt && (
           <p className="mt-2 text-xs text-gray-500">
             Unlocked: {new Date(trophy.unlockedAt).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}
@@ -149,11 +176,25 @@ function TrophyCard({ trophy, locked = false }: { trophy: Achievement; locked?: 
   );
 }
 
-function TrophyGroupSection({ group }: { group: TrophyGroup }) {
-  const [open, setOpen] = useState(false);
-  const groupUnlocked = group.items.filter((a) => a.unlockedAt);
+function TrophyGroupSection({
+  group,
+  defaultOpen = false,
+}: {
+  group: TrophyGroup;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const groupUnlocked = sortPlatinumFirst(group.items.filter((a) => a.unlockedAt));
   const groupLocked = group.items.filter((a) => !a.unlockedAt);
   const percent = group.items.length > 0 ? Math.round((groupUnlocked.length / group.items.length) * 100) : 0;
+  const unlockedTotals = groupUnlocked.reduce(
+    (acc, trophy) => {
+      if (trophy.trophyGrade) acc[trophy.trophyGrade] += 1;
+      return acc;
+    },
+    { bronze: 0, silver: 0, gold: 0, platinum: 0 },
+  );
+  const hasPlatinumTrophy = group.items.some((trophy) => trophy.trophyGrade === 'platinum');
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors">
@@ -165,9 +206,30 @@ function TrophyGroupSection({ group }: { group: TrophyGroup }) {
       >
         <span className={`text-xs text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center justify-between gap-4">
-            <span className="truncate text-lg font-semibold text-[var(--playstation-accent)]">{group.name}</span>
-            <span className="shrink-0 text-sm text-gray-400">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span
+              className="min-w-0 truncate text-lg font-semibold text-[var(--playstation-accent)]"
+              title={group.name}
+            >
+              {group.name}
+            </span>
+          </span>
+          <span className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5"
+              title="Trophies unlocked in this category"
+            >
+              <TrophyCounts
+                platinum={unlockedTotals.platinum}
+                gold={unlockedTotals.gold}
+                silver={unlockedTotals.silver}
+                bronze={unlockedTotals.bronze}
+                showPlatinum={hasPlatinumTrophy}
+                size={12}
+                className="text-[11px] font-semibold text-gray-300"
+              />
+            </span>
+            <span className="text-sm text-gray-400">
               {groupUnlocked.length} / {group.items.length}
             </span>
           </span>
@@ -219,6 +281,7 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
   const router = useRouter();
   const searchParams = useSearchParams();
   const profileId = searchParams.get('profileId');
+  const returnTo = searchParams.get('returnTo');
   const [game, setGame] = useState<Game | null>(null);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -254,7 +317,12 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
     }
   };
 
-  const backHref = profileId ? `/playstation?profileId=${profileId}` : '/playstation';
+  const backHref =
+    isPlatformListUrl(returnTo, 'playstation')
+      ? returnTo
+      : profileId
+        ? `/playstation?profileId=${profileId}`
+        : '/playstation';
 
   if (loading) {
     return (
@@ -280,10 +348,13 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
     );
   }
 
-  const unlockedAchievements = achievements.filter((a) => a.unlockedAt);
+  const unlockedAchievements = sortPlatinumFirst(achievements.filter((a) => a.unlockedAt));
   const lockedAchievements = achievements.filter((a) => !a.unlockedAt);
   const groups = groupTrophies(achievements);
-  const showGroups = !!game.hasAchievementGroups && groups.length > 1;
+  const showGroups = !!game.hasAchievementGroups && groups.length > 0;
+  const expandSingleGroup = groups.length === 1;
+  const gameHasPlatinum =
+    game.hasPlatinum === true || achievements.some((trophy) => trophy.trophyGrade === 'platinum');
   const hasTrophyCounts =
     game.trophyPlatinum != null ||
     game.trophyGold != null ||
@@ -327,6 +398,7 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
                   gold={game.trophyGold}
                   silver={game.trophySilver}
                   bronze={game.trophyBronze}
+                  showPlatinum={gameHasPlatinum}
                   size={14}
                   className="text-sm font-semibold"
                 />
@@ -368,7 +440,11 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
       <div className="space-y-6">
         {showGroups ? (
           groups.map((group) => (
-            <TrophyGroupSection key={group.id} group={group} />
+            <TrophyGroupSection
+              key={group.id}
+              group={group}
+              defaultOpen={expandSingleGroup}
+            />
           ))
         ) : (
           <>

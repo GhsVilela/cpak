@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const pushMock = vi.fn();
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/xbox',
 }));
@@ -81,6 +81,7 @@ describe('Xbox page — app/xbox/page.tsx (T020)', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('renders without crashing', async () => {
@@ -154,9 +155,31 @@ describe('Xbox page — app/xbox/page.tsx (T020)', () => {
       expect(screen.queryByText(/halo/i) || document.body.firstChild).toBeTruthy();
     });
     const toggles = screen.getAllByRole('switch');
-    expect(toggles.length).toBe(2);
+    expect(toggles.length).toBe(3);
     expect(toggles[0]).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText('100% Only')).toBeInTheDocument();
+  });
+
+  it('keeps Mythic Only and 100% Only mutually exclusive', async () => {
+    const user = userEvent.setup();
+    const { default: XboxPage } = await import('../../app/xbox/page');
+    render(<XboxPage />);
+    await waitFor(() => {
+      expect(screen.getAllByRole('switch').length).toBeGreaterThan(0);
+    });
+    const hundred = screen.getByRole('switch', { name: '100% Only' });
+    const mythic = screen.getByRole('switch', { name: 'Mythic Only' });
+    expect(mythic).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(hundred);
+    expect(hundred).toHaveAttribute('aria-checked', 'true');
+    expect(mythic).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(mythic);
+    expect(mythic).toHaveAttribute('aria-checked', 'true');
+    expect(hundred).toHaveAttribute('aria-checked', 'false');
+    expect(localStorage.getItem('xbox_onlyCompleted_xbox-profile-1')).toBe('false');
+    expect(localStorage.getItem('xbox_onlyMythic_xbox-profile-1')).toBe('true');
   });
 
   it('persists 100% Only toggle per profile in localStorage', async () => {
@@ -186,5 +209,81 @@ describe('Xbox page — app/xbox/page.tsx (T020)', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Search games...')).toBeInTheDocument();
     });
+  });
+
+  it('shows Mythic, Gamerscore and achievement totals with Xbox 360 splits', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.startsWith('/profiles')) return Promise.resolve([mockXboxProfile]);
+      if (path.includes('device=Xbox360')) {
+        return Promise.resolve({
+          data: mockXboxGames,
+          pagination: {
+            total: 2,
+            limit: 1,
+            offset: 0,
+            hasMore: false,
+            totalCurrentGamerscore: 400,
+            totalAchievementsUnlocked: 50,
+          },
+        });
+      }
+      if (path.includes('/games')) {
+        return Promise.resolve({
+          data: mockXboxGames,
+          pagination: {
+            total: 2,
+            limit: 1,
+            offset: 0,
+            hasMore: false,
+            totalCurrentGamerscore: 3400,
+            totalAchievementsUnlocked: 125,
+            mythicAchievementsUnlocked: 12,
+          },
+        });
+      }
+      return Promise.resolve({ data: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } });
+    });
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/api/sync/status')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            current: null,
+            lastCompleted: { completedAt: new Date().toISOString(), status: 'success' },
+          }),
+        });
+      }
+      if (url.includes('/api/backup/status')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ backup: null, restore: null }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }));
+
+    const { default: XboxPage } = await import('../../app/xbox/page');
+    render(<XboxPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Mythic')).toBeInTheDocument();
+      expect(
+        screen.getByTitle('Total achievements unlocked across all Xbox games.'),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('3,400')).toBeInTheDocument();
+    expect(screen.getByText('400')).toBeInTheDocument();
+    expect(screen.getByText('Xbox 360 Gamerscore')).toBeInTheDocument();
+
+    const achievementsTile = screen.getByTitle(
+      'Total achievements unlocked across all Xbox games.',
+    );
+    expect(within(achievementsTile).getByText('Achievements')).toBeInTheDocument();
+    expect(within(achievementsTile).getByText('125')).toBeInTheDocument();
+
+    const xbox360AchievementsTile = screen.getByTitle(
+      'Achievements unlocked from Xbox 360 games only.',
+    );
+    expect(within(xbox360AchievementsTile).getByText('Xbox 360 Achievements')).toBeInTheDocument();
+    expect(within(xbox360AchievementsTile).getByText('50')).toBeInTheDocument();
   });
 });

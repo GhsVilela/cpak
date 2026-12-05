@@ -12,6 +12,20 @@ export interface IAchievement extends Document {
   iconGrayPath?: string;
   /** Xbox-specific: gamerscore value for this achievement */
   gamerscore?: number;
+  /**
+   * Global unlock percentage for this achievement (0–100).
+   * Steam: global achievement percentage.
+   * Xbox One/Series: rarity.currentPercentage.
+   * PlayStation: trophyEarnedRate.
+   * Values below 10 are considered rare.
+   */
+  globalPercent?: number;
+  /**
+   * Platform-provided rarity label when available.
+   * Xbox: "Rare" or "Common".
+   * PlayStation: "Ultra Rare", "Very Rare", "Rare", "Common".
+   */
+  rarityCategory?: string;
   /** PlayStation-specific: trophy grade (bronze, silver, gold, platinum). null for non-PlayStation platforms. */
   trophyGrade?: 'bronze' | 'silver' | 'gold' | 'platinum' | null;
   /** PlayStation-specific: whether this is a hidden/secret trophy */
@@ -26,6 +40,15 @@ export interface IAchievement extends Document {
   groupName?: string;
   /** Display order of the group (base game first). */
   groupOrder?: number;
+  /**
+   * Steam-specific: whether the achievement is still obtainable.
+   * - active: currently available on Steam
+   * - archived: Steam archived it, but the user earned it
+   * - removed: the developer deleted it, but the user earned it
+   *
+   * Missing values are treated as active for backwards compatibility.
+   */
+  availability?: 'active' | 'archived' | 'removed';
 }
 
 const AchievementSchema = new Schema<IAchievement>(
@@ -44,6 +67,8 @@ const AchievementSchema = new Schema<IAchievement>(
     iconPath: String,
     iconGrayPath: String,
     gamerscore: { type: Number },
+    globalPercent: { type: Number },
+    rarityCategory: { type: String },
     trophyGrade: {
       type: String,
       enum: ['bronze', 'silver', 'gold', 'platinum', null],
@@ -53,6 +78,11 @@ const AchievementSchema = new Schema<IAchievement>(
     groupId: { type: String },
     groupName: { type: String },
     groupOrder: { type: Number, default: null },
+    availability: {
+      type: String,
+      enum: ['active', 'archived', 'removed'],
+      default: 'active',
+    },
   },
   { timestamps: true }
 );
@@ -62,6 +92,8 @@ AchievementSchema.index(
   { unique: true }
 );
 AchievementSchema.index({ unlockedAt: 1 });
+// Rare-achievement aggregation (Steam global unlock percentage below 10%).
+AchievementSchema.index({ profileId: 1, platform: 1, globalPercent: 1 }, { name: 'idx_achievements_profile_platform_rarity' });
 
 // Performance optimization indexes (added for 003-performance-optimization)
 // Compound index for fast lookups by profile and game

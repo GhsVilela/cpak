@@ -3,6 +3,8 @@
 import { use, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../../../services/apiClient';
+import AchievementRarity from '../../../../components/AchievementRarity';
+import { isPlatformListUrl } from '../../../../lib/navigation';
 
 interface Game {
   _id: string;
@@ -15,7 +17,7 @@ interface Game {
   platform: string;
   lastPlayed?: string;
   playTimeMinutes?: number;
-  ownershipSource?: 'owned' | 'played_history';
+  ownershipSource?: 'owned' | 'family_shared' | 'played_history';
   achievementsFetchFailed?: boolean;
   hasAchievementGroups?: boolean;
 }
@@ -31,6 +33,12 @@ interface Achievement {
   groupId?: string;
   groupName?: string;
   groupOrder?: number;
+  /** Global unlock percentage (0–100). Below 10 is rare on Steam. */
+  globalPercent?: number;
+  /** Platform-provided rarity label when available. */
+  rarityCategory?: string;
+  /** Steam: whether the achievement can still be obtained. Missing = active. */
+  availability?: 'active' | 'archived' | 'removed';
 }
 
 // Make this page dynamic (not static)
@@ -53,6 +61,31 @@ function formatPlaytime(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function getOwnershipSourceInfo(game: Game): { label: string; tooltip: string } | null {
+  if (game.ownershipSource === 'family_shared') {
+    return {
+      label: 'Family Sharing',
+      tooltip: 'This game is available through Steam Family Sharing.',
+    };
+  }
+
+  if (game.ownershipSource === 'played_history') {
+    if (game.achievementsFetchFailed) {
+      return {
+        label: 'Revoked License',
+        tooltip: 'This game is in your play history, but achievement data could not be fetched. The license may have been revoked, refunded, or removed.',
+      };
+    }
+
+    return {
+      label: 'Play History',
+      tooltip: 'This game is not in your owned library. It was found through play history and may be from a free weekend, trial, old family share, or removed license.',
+    };
+  }
+
+  return null;
 }
 
 interface AchievementGroup {
@@ -79,10 +112,21 @@ function groupAchievements(achievements: Achievement[]): AchievementGroup[] {
   return Array.from(map.values()).sort((a, b) => a.order - b.order);
 }
 
+function GlobalPercent({ achievement, muted = false }: { achievement: Achievement; muted?: boolean }) {
+  return (
+    <AchievementRarity
+      globalPercent={achievement.globalPercent}
+      rarityCategory={achievement.rarityCategory}
+      muted={muted}
+      platform="steam"
+    />
+  );
+}
+
 function AchievementCard({ achievement, locked = false }: { achievement: Achievement; locked?: boolean }) {
   if (locked) {
     return (
-      <div className="flex items-start gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
+      <div className="flex items-center gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
         <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
           {achievement.iconGrayPath ? (
             <img
@@ -99,13 +143,14 @@ function AchievementCard({ achievement, locked = false }: { achievement: Achieve
           {achievement.description && (
             <p className="mt-1 text-sm text-gray-500">{achievement.description}</p>
           )}
+          <GlobalPercent achievement={achievement} muted />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
         {achievement.iconPath ? (
           <img
@@ -122,6 +167,7 @@ function AchievementCard({ achievement, locked = false }: { achievement: Achieve
         {achievement.description && (
           <p className="mt-1 text-sm text-gray-400">{achievement.description}</p>
         )}
+        <GlobalPercent achievement={achievement} />
         {achievement.unlockedAt && (
           <p className="mt-2 text-xs text-gray-500">
             Unlocked: {new Date(achievement.unlockedAt).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}
@@ -132,8 +178,14 @@ function AchievementCard({ achievement, locked = false }: { achievement: Achieve
   );
 }
 
-function AchievementGroupSection({ group }: { group: AchievementGroup }) {
-  const [open, setOpen] = useState(false);
+function AchievementGroupSection({
+  group,
+  defaultOpen = false,
+}: {
+  group: AchievementGroup;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const groupUnlocked = group.items.filter((a) => a.unlockedAt);
   const groupLocked = group.items.filter((a) => !a.unlockedAt);
   const percent = group.items.length > 0 ? Math.round((groupUnlocked.length / group.items.length) * 100) : 0;
@@ -149,7 +201,12 @@ function AchievementGroupSection({ group }: { group: AchievementGroup }) {
         <span className={`text-xs text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center justify-between gap-4">
-            <span className="truncate text-lg font-semibold text-[var(--steam-accent)]">{group.name}</span>
+            <span
+              className="min-w-0 flex-1 truncate text-lg font-semibold text-[var(--steam-accent)]"
+              title={group.name}
+            >
+              {group.name}
+            </span>
             <span className="shrink-0 text-sm text-gray-400">
               {groupUnlocked.length} / {group.items.length}
             </span>
@@ -195,11 +252,57 @@ function AchievementGroupSection({ group }: { group: AchievementGroup }) {
   );
 }
 
+function ArchivedGroupSection({ achievements }: { achievements: Achievement[] }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-[var(--surface-raised)]"
+      >
+        <span className={`text-xs text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
+        <span className="flex min-w-0 flex-1 items-center justify-between gap-4">
+          <span
+            className="min-w-0 flex-1 truncate text-lg font-semibold text-[var(--steam-accent)]"
+            title="Archived / Removed by developer"
+          >
+            Archived / Removed by developer
+          </span>
+          <span className="shrink-0 text-sm text-gray-400">{achievements.length}</span>
+        </span>
+      </button>
+
+      {open && (
+        <div className="border-t border-[var(--border-muted)] px-4 pb-4 pt-4">
+          <p className="mb-4 text-sm text-gray-500">
+            These achievements can no longer be earned. They are kept because you unlocked them and are not counted toward completion.
+          </p>
+          <div className="space-y-2">
+            {achievements.map((achievement) => (
+              <AchievementCard key={achievement._id} achievement={achievement} />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function GameDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const searchParams = useSearchParams();
   const profileId = searchParams.get('profileId');
+  const returnTo = searchParams.get('returnTo');
+  const backHref =
+    isPlatformListUrl(returnTo, 'steam')
+      ? returnTo
+      : profileId
+        ? `/steam?profileId=${profileId}`
+        : '/steam';
   const [game, setGame] = useState<Game | null>(null);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -257,7 +360,7 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
           {error || 'Game not found'}
         </div>
         <button
-          onClick={() => router.push(profileId ? `/steam?profileId=${profileId}` : '/steam')}
+          onClick={() => router.push(backHref)}
           className="text-[var(--steam-accent)] hover:underline"
         >
           ← Back to games
@@ -266,16 +369,24 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const unlockedAchievements = achievements.filter(a => a.unlockedAt);
-  const lockedAchievements = achievements.filter(a => !a.unlockedAt);
-  const groups = groupAchievements(achievements);
-  const showGroups = !!game.hasAchievementGroups && groups.length > 1;
+  const activeAchievements = achievements.filter(
+    (a) => !a.availability || a.availability === 'active',
+  );
+  const archivedAchievements = achievements.filter(
+    (a) => !!a.unlockedAt && (a.availability === 'archived' || a.availability === 'removed'),
+  );
+  const unlockedAchievements = activeAchievements.filter(a => a.unlockedAt);
+  const lockedAchievements = activeAchievements.filter(a => !a.unlockedAt);
+  const groups = groupAchievements(activeAchievements);
+  const showGroups = !!game.hasAchievementGroups && groups.length > 0;
+  const expandSingleGroup = groups.length === 1;
+  const ownershipSourceInfo = getOwnershipSourceInfo(game);
 
   return (
     <div className="mx-auto max-w-4xl">
       {/* Back button */}
       <button
-        onClick={() => router.push(profileId ? `/steam?profileId=${profileId}` : '/steam')}
+        onClick={() => router.push(backHref)}
         className="mb-6 flex items-center gap-2 text-sm text-[var(--steam-accent)] transition hover:underline"
       >
         <span>←</span> Back to games
@@ -315,11 +426,11 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
               </div>
             </div>
           )}
-          {game.ownershipSource === 'played_history' && (
+          {ownershipSourceInfo && (
             <div className="shrink-0 whitespace-nowrap px-5">
               <div className="text-xs uppercase tracking-wide text-gray-400">Source</div>
-              <div className="mt-0.5 font-semibold text-yellow-400" title="This game is not in the owned games list">
-                {game.achievementsFetchFailed ? 'Revoked License' : 'Family Sharing'}
+              <div className="mt-0.5 font-semibold text-yellow-400" title={ownershipSourceInfo.tooltip}>
+                {ownershipSourceInfo.label}
               </div>
             </div>
           )}
@@ -350,9 +461,18 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
       {/* Achievements list */}
       <div className="space-y-6">
         {showGroups ? (
-          groups.map((group) => (
-            <AchievementGroupSection key={group.id} group={group} />
-          ))
+          <>
+            {groups.map((group) => (
+              <AchievementGroupSection
+                key={group.id}
+                group={group}
+                defaultOpen={expandSingleGroup}
+              />
+            ))}
+            {archivedAchievements.length > 0 && (
+              <ArchivedGroupSection achievements={archivedAchievements} />
+            )}
+          </>
         ) : (
           <>
             {/* Unlocked achievements */}
@@ -382,10 +502,28 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
                 </div>
               </div>
             )}
+
+            {/* Earned achievements that Steam no longer offers. These are shown
+                for historical credit but excluded from totals/completion. */}
+            {archivedAchievements.length > 0 && (
+              <div>
+                <h2 className="mb-2 text-xl font-semibold text-[var(--steam-accent)]">
+                  Archived / Removed by developer ({archivedAchievements.length})
+                </h2>
+                <p className="mb-4 text-sm text-gray-500">
+                  These achievements can no longer be earned. They are kept because you unlocked them and are not counted toward completion.
+                </p>
+                <div className="space-y-2">
+                  {archivedAchievements.map((achievement) => (
+                    <AchievementCard key={achievement._id} achievement={achievement} />
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
 
-        {achievements.length === 0 && (
+        {activeAchievements.length === 0 && archivedAchievements.length === 0 && (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-12 text-center text-gray-400">
             <p>No achievement data available for this game or sync is still in progress.</p>
           </div>

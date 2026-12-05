@@ -10,13 +10,25 @@ export interface IProfile extends Document {
     tokenType?: string;
     accessToken?: string;
     refreshToken?: string;
+    /** Access-token expiry. */
     expiresAt?: Date;
+    /** Refresh-token expiry — used to decide when re-authentication is required. */
+    refreshTokenExpiresAt?: Date;
     scopes?: string[];
   };
   /** Whether this is the default profile for its platform. */
   isDefault?: boolean;
   /** Whether the user has manually edited the display name. */
   displayNameEdited?: boolean;
+  /**
+   * Xbox-specific aggregate achievement stats returned by the TitleHub API.
+   * `mythicsUnlocked` is Xbox's own Mythic count for the profile.
+   */
+  xboxAchievementSummary?: {
+    mythicsUnlocked?: number;
+    totalAchievementsUnlocked?: number;
+    totalRareAchievementsUnlocked?: number;
+  };
   createdAt: Date;
   updatedAt: Date;
   getDecryptedCredentials(): any;
@@ -34,6 +46,11 @@ const ProfileSchema = new Schema<IProfile>(
     credentials: { type: Schema.Types.Mixed, default: {} },
     isDefault: { type: Boolean, default: false },
     displayNameEdited: { type: Boolean, default: false },
+    xboxAchievementSummary: {
+      mythicsUnlocked: { type: Number },
+      totalAchievementsUnlocked: { type: Number },
+      totalRareAchievementsUnlocked: { type: Number },
+    },
   },
   { timestamps: true }
 );
@@ -91,9 +108,11 @@ ProfileSchema.methods.toJSON = function() {
     obj.credentials = { 
       configured: true,
       steamApiKeyConfigured: hasApiKey,
+      refreshTokenConfigured: !!(obj.credentials.refreshToken),
       // Only expose non-sensitive metadata
       tokenType: obj.credentials.tokenType,
       expiresAt: obj.credentials.expiresAt,
+      refreshTokenExpiresAt: obj.credentials.refreshTokenExpiresAt,
       scopes: obj.credentials.scopes
     };
   }
