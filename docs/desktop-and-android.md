@@ -1,0 +1,256 @@
+# Desktop and Android builds
+
+CPAK can be shipped as a portable desktop application and as an Android client that connects to a self-hosted CPAK server.
+
+The desktop build is currently supported on **Windows x64** and **Linux x64**. macOS is intentionally not part of this build pipeline.
+
+## Desktop architecture
+
+Each desktop package contains:
+
+```text
+CPAK
+├─ Electron shell
+├─ Node.js runtime (runs Fastify and Next.js)
+├─ Fastify backend
+├─ Next.js standalone frontend
+├─ MongoDB Community Server (mongod)
+└─ loopback reverse proxy
+```
+
+At startup the Electron shell:
+
+1. Creates the data directories.
+2. Starts `mongod` on a free loopback port.
+3. Starts the Fastify backend on a free loopback port.
+4. Waits for `GET /api/health`.
+5. Starts the Next.js standalone server on a free loopback port.
+6. Starts a proxy on `http://127.0.0.1:18080` that routes `/api/*` to Fastify and everything else to Next.js.
+7. Opens the app window at `http://127.0.0.1:18080`.
+
+Using a single loopback origin means the frontend keeps using its relative `/api` URLs and no CORS configuration is needed for normal use.
+
+### Data locations
+
+| Mode | Data directory |
+|---|---|
+| Windows installer | `%APPDATA%\cpak` |
+| Windows portable | `data` next to `cpak-...-portable.exe` |
+| Linux installer / AppImage | `$XDG_DATA_HOME/cpak` or `~/.local/share/cpak` |
+| Any mode override | `CPAK_DATA_DIR` |
+
+The layout is compatible with the Docker container:
+
+```text
+data/
+├─ db/
+├─ images/
+├─ backups/
+├─ logs/
+└─ encryption.key
+```
+
+`encryption.key` is generated automatically. Installed builds protect it with the OS credential store when Electron safeStorage is available. Portable mode (`PORTABLE_EXECUTABLE_DIR` or `CPAK_DATA_DIR`) stores it with `0600` permissions instead, so the data folder can be moved between machines. Set `CPAK_ENCRYPTION_KEY` (or `ENCRYPTION_KEY`) to reuse an existing key when restoring encrypted Docker data. Keep that environment variable set on every launch if you rely on it; otherwise CPAK will generate a different key.
+
+### Single-instance and ports
+
+- Only one CPAK instance can run at a time.
+- The public proxy port defaults to `18080`. Override it with `CPAK_PORT`.
+- Internal MongoDB/API/frontend ports are allocated dynamically.
+- If `CPAK_PORT` is occupied, startup fails with a clear dialog. Use another port and update the Xbox OAuth redirect URI accordingly.
+- For Xbox OAuth, register the callback as `http://127.0.0.1:18080/api/auth/xbox/callback` (or the port you chose).
+
+## Building desktop packages
+
+Prerequisites:
+
+- Node.js 22.12+
+- npm
+- On Linux: `rpm` and `fakeroot` for `.rpm`/`.deb` output
+
+```bash
+cd desktop
+npm ci
+npm run dist:win     # run on Windows
+npm run dist:linux   # run on Linux
+```
+
+`prepare:runtime` will:
+
+1. Build the backend and stage production-only dependencies.
+2. Build the frontend and copy `.next/standalone`, `.next/static`, and `public`.
+3. Download and verify the pinned Node.js 22 runtime.
+4. Download and verify the pinned MongoDB archive.
+5. Assemble `desktop/runtime/`.
+
+Then electron-builder writes artifacts to `desktop/release/`.
+
+### Windows artifacts
+
+```text
+cpak-Setup-<version>.exe        NSIS installer, per-user, no admin required
+cpak-<version>-portable.exe     single portable executable
+cpak-<version>-x64.zip          unpacked application
+```
+
+The Windows builds are **unsigned**. Users will normally see a SmartScreen warning:
+
+1. Click **More info**.
+2. Click **Run anyway**.
+
+If the file was downloaded and Windows still blocks it, use **Properties → Unblock** or:
+
+```powershell
+Unblock-File .\cpak-...exe
+```
+
+Unsigned builds cannot run when Windows 11 **Smart App Control** is enabled, in **S Mode**, or under an enterprise policy (AppLocker/WDAC) that blocks them. Antivirus tools may also quarantine unsigned self-extracting executables. Publish `SHA256SUMS-desktop.txt` so users can verify downloads.
+
+### Linux artifacts
+
+```text
+cpak-<version>-x64.AppImage
+cpak-<version>-x64.deb
+cpak-<version>-x64.rpm
+cpak-<version>-x64.tar.gz
+```
+
+AppImage may need `chmod +x` after download. On distributions without FUSE, use the `.deb`, `.rpm`, or `.tar.gz` build.
+
+## Android client
+
+The Android app is a Capacitor WebView client. It does **not** run MongoDB, Fastify, or Next.js on the device. It connects to a CPAK server running on a PC, NAS, or Docker host.
+
+### Server requirements
+
+- The phone must be able to reach the server over the network.
+- For LAN use, plain `http://` is supported.
+- HTTPS works only with a publicly trusted certificate. Android WebView rejects self-signed HTTPS certificates.
+- The server must allow the Android origin in CORS. The default Docker deployment (`ALLOWED_ORIGINS=*`) already does this.
+
+### Build an APK
+
+Prerequisites:
+
+- Node.js 20+
+- JDK 21
+- Android SDK / build-tools
+
+```bash
+cd mobile
+npm ci
+npm run add:android
+npm run sync
+CPAK_ANDROID_VERSION=1.2.3 node scripts/configure-android.mjs
+cd android
+./gradlew assembleRelease
+```
+
+The unsigned APK is written to:
+
+```text
+mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+Generate a signing key once:
+
+```bash
+keytool -genkeypair \
+  -keystore cpak-release.keystore \
+  -alias cpak \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=CPAK"
+```
+
+Keep this keystore and its passwords forever. Android will refuse updates signed with a different key.
+
+Sign the APK:
+
+```bash
+cd mobile
+export ANDROID_HOME=/path/to/android-sdk
+export ANDROID_KEYSTORE=/path/to/cpak-release.keystore
+export ANDROID_KEY_ALIAS=cpak
+export ANDROID_KEYSTORE_PASSWORD=...
+export ANDROID_KEY_PASSWORD=...
+./scripts/sign-apk.sh \
+  android/app/build/outputs/apk/release/app-release-unsigned.apk \
+  cpak.apk
+```
+
+Install on a device:
+
+1. Copy `cpak.apk` to the device.
+2. Allow **Install unknown apps** for the browser or file manager you use.
+3. Open the APK and confirm installation.
+4. Play Protect may warn about an unknown developer; continue if you trust the source.
+
+### Changing the server on Android
+
+The first screen asks for the server URL. The URL is saved locally. Press the Android back button to return to the setup screen and change it.
+
+## CI workflows
+
+### Desktop
+
+`.github/workflows/desktop-release.yml` builds on:
+
+- `windows-latest` → Windows installer, portable executable, zip
+- `ubuntu-22.04` → AppImage, deb, rpm, tar.gz
+
+Artifacts are attached to GitHub Releases with `SHA256SUMS-desktop.txt`; the Android workflow publishes `SHA256SUMS-android.txt`.
+
+### Android
+
+`.github/workflows/android-release.yml` builds an unsigned release APK and signs it when these repository secrets are configured:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 cpak-release.keystore` |
+| `ANDROID_KEY_ALIAS` | e.g. `cpak` |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_PASSWORD` | key password |
+
+Without signing secrets, the workflow uploads an unsigned APK and prints a warning. That APK cannot be installed on Android.
+
+## Troubleshooting
+
+### “Port 18080 is already in use”
+
+Close the other process or launch with a different port:
+
+```bash
+CPAK_PORT=18090 ./cpak
+```
+
+Then update the Xbox OAuth redirect URI.
+
+### “Failed to start” on desktop
+
+Open the logs directory from the tray menu, or check:
+
+- Windows: `%APPDATA%\cpak\logs`
+- Linux: `~/.local/share/cpak/logs`
+
+Common causes:
+
+- Port 18080 occupied.
+- Missing runtime files after a manual copy.
+- Antivirus removed `mongod.exe`.
+- Data directory not writable.
+
+### Android cannot connect
+
+- Verify `http://<server-ip>:<port>/api/health` from the phone browser.
+- Use the LAN IP, not `localhost`.
+- Check the host firewall.
+- If using Docker, publish the port on `0.0.0.0`, not only `127.0.0.1`.
+- Self-signed HTTPS will not work inside the WebView.
+
+### Existing Docker data
+
+Create a backup in the Docker instance and restore it from the desktop app, or copy the container's `/app/data` into the desktop data directory while the app is stopped.
+
+## MongoDB licensing
+
+Bundled desktop builds include MongoDB Community Server, which is distributed under the SSPL. See `desktop/THIRD-PARTY-NOTICES.md`. If SSPL redistribution is not acceptable for your distribution, use the external MongoDB mode instead.

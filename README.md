@@ -242,6 +242,20 @@ volumes:
 - Size: ~300 MB (includes MongoDB + all dependencies)
 - Registries: `ghcr.io/ghsvilela/cpak` and `docker.io/ghsvilela/cpak`
 
+## Portable Desktop and Android Builds
+
+In addition to the Docker image, CPAK can be packaged as:
+
+- **Windows x64**: unsigned NSIS installer, portable executable, and zip
+- **Linux x64**: AppImage, `.deb`, `.rpm`, and `.tar.gz`
+- **Android**: a Capacitor client APK that connects to a self-hosted CPAK server
+
+Desktop builds bundle Node.js, the Fastify backend, the Next.js frontend, and MongoDB, and serve everything through a single loopback origin. Android does not run the server on-device; it connects to an existing CPAK instance.
+
+See [docs/desktop-and-android.md](docs/desktop-and-android.md) for build instructions, signing, data locations, and troubleshooting.
+
+> Windows artifacts are unsigned and will show a SmartScreen warning. The Android APK uses a self-signed keystore and must be sideloaded.
+
 ## Development
 
 ### Local Development (Without Docker)

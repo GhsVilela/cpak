@@ -2,7 +2,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { fileURLToPath } from 'url';
-import { config, getApiPort, getAllowedOrigins } from '../utils/config.js';
+import { config, getApiHost, getApiPort, getAllowedOrigins } from '../utils/config.js';
 import { connectDB } from '../utils/db.js';
 import { registerRoutes } from './routes/index.js';
 import { schedulerService } from '../services/scheduler.js';
@@ -93,7 +93,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const app = await buildServer();
   const port = getApiPort();
-  const host = '0.0.0.0';
+  const host = getApiHost();
 
   try {
     await app.listen({ port, host });

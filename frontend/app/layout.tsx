@@ -1,13 +1,25 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Logo from "@/components/Logo";
+import PWARegister from "@/components/PWARegister";
 
 export const metadata: Metadata = {
   title: "cpak - Cross Platform Achievement Keeper",
   description: "Self-hosted trophy hunter for Steam, Xbox, PlayStation",
+  manifest: "/manifest.webmanifest",
   icons: {
     icon: "/favicon.svg",
+    apple: "/icons/icon-192.png",
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "CPAK",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0f172a",
 };
 
 export default function RootLayout({
@@ -30,6 +42,7 @@ export default function RootLayout({
           </div>
         </nav>
         <main className="container mx-auto px-4 py-8">{children}</main>
+        <PWARegister />
       </body>
     </html>
   );

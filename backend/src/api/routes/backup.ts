@@ -14,9 +14,10 @@ import { pipeline } from 'stream/promises';
 import { createReadStream, createWriteStream } from 'fs';
 import { Extract } from 'unzipper';
 import { readdir } from 'fs/promises';
+import { config } from '../../utils/config.js';
 
-const IMAGES_DIR = process.env.IMAGES_DIR || '/app/data/images';
-const BACKUP_TEMP_DIR = process.env.BACKUP_DIR || '/app/data/backups';
+const IMAGES_DIR = config.IMAGES_DIR;
+const BACKUP_TEMP_DIR = config.BACKUP_DIR;
 
 // In-memory progress tracking
 interface BackupProgress {

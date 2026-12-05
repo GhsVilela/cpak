@@ -6,6 +6,7 @@ import { Game } from '../../models/game.js';
 import { Profile } from '../../models/profile.js';
 import { Achievement } from '../../models/achievement.js';
 import { logger } from '../../utils/logger.js';
+import { config } from '../../utils/config.js';
 
 interface GamesQuery {
   platform?: 'steam' | 'xbox' | 'playstation';
@@ -279,7 +280,7 @@ export async function getGameById(
   }
 }
 
-const IMAGES_BASE_DIR = process.env.IMAGES_DIR || '/app/data/images';
+const IMAGES_BASE_DIR = config.IMAGES_DIR;
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 
 const IMAGE_DIMENSIONS: Record<string, { width: number; height: number }> = {

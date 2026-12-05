@@ -120,3 +120,9 @@ jobs:
             Access at: http://localhost:8000
             
             See the [Quick Start guide](https://github.com/ghsvilela/cpak/blob/main/README.md#quick-start) in README.md for more deployment options.
+            
+            ## Desktop and Android
+            
+            Unsigned Windows/Linux desktop builds and the self-signed Android APK are attached to this release when available.
+            See the [desktop and Android guide](https://github.com/ghsvilela/cpak/blob/main/docs/desktop-and-android.md) for installation, Windows SmartScreen, and Android sideload instructions.
+            SHA256 checksums are published as per-platform `SHA256SUMS-*.txt` files.

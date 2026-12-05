@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f172a"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#1e293b" stroke-width="8"/>
+  <text x="256" y="268" text-anchor="middle" dominant-baseline="central"
+        font-family="'Courier New', Courier, monospace" font-weight="900" font-size="132" letter-spacing="3">
+    <tspan fill="#64748b">[</tspan><tspan fill="#66c0f4">c</tspan><tspan fill="#7fba00">p</tspan><tspan fill="#0070cc">ak</tspan><tspan fill="#64748b">]</tspan>
+  </text>
+</svg>

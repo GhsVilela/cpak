@@ -5,10 +5,11 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
 import { logger } from './logger.js';
+import { config } from './config.js';
 
 const execFileAsync = promisify(execFile);
 
-const IMAGES_BASE_DIR = process.env.IMAGES_DIR || '/app/data/images';
+const IMAGES_BASE_DIR = config.IMAGES_DIR;
 
 export type ImageType = 'icon' | 'iconGray' | 'grid' | 'header' | 'capsule' | 'hero';
 
