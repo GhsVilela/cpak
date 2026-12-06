@@ -4,7 +4,6 @@ import path from 'path';
 
 export interface ManagedProcess {
   name: string;
-  child: ChildProcess;
   stop: () => Promise<void>;
 }
 
@@ -76,5 +75,5 @@ export function spawnManaged(options: SpawnManagedOptions): ManagedProcess {
     }
   };
 
-  return { name: options.name, child, stop };
+  return { name: options.name, stop };
 }

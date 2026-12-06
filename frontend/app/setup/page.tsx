@@ -6,6 +6,13 @@ import { apiClient } from '../../services/apiClient';
 
 type Platform = 'steam' | 'xbox' | 'playstation';
 type XboxAuthMode = 'none' | 'device_code' | 'auth_code';
+type PendingAuthProvider = 'steam' | 'xbox';
+
+interface PendingProviderAuth {
+  provider: PendingAuthProvider;
+  state: string;
+  url: string;
+}
 
 interface XboxDeviceFlow {
   flowId: string;
@@ -50,6 +57,7 @@ function SetupPageContent() {
   const [xboxConfigLoaded, setXboxConfigLoaded] = useState(false);
   const [xboxDevice, setXboxDevice] = useState<XboxDeviceFlow | null>(null);
   const [xboxStatus, setXboxStatus] = useState('');
+  const [pendingAuth, setPendingAuth] = useState<PendingProviderAuth | null>(null);
 
   useEffect(() => {
     apiClient.getAllSettings().then(({ settings }) => {
@@ -119,15 +127,80 @@ function SetupPageContent() {
     };
   }, [xboxDevice, router]);
 
+  useEffect(() => {
+    if (!pendingAuth) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const result = await apiClient.get<{
+          status: string;
+          steamId?: string;
+          profileId?: string;
+          error?: string;
+        }>(`/auth/${pendingAuth.provider}/status?state=${encodeURIComponent(pendingAuth.state)}`);
+
+        if (cancelled) return;
+
+        if (result.status === 'complete') {
+          if (pendingAuth.provider === 'steam' && result.steamId) {
+            setSteamId(result.steamId);
+            setSteamAuthLoading(false);
+          } else if (pendingAuth.provider === 'xbox' && result.profileId) {
+            setLoading(false);
+            setPendingAuth(null);
+            router.push(`/xbox?profileId=${result.profileId}`);
+            return;
+          }
+          setPendingAuth(null);
+          return;
+        }
+
+        if (result.status === 'pending') {
+          timer = setTimeout(poll, 1500);
+          return;
+        }
+
+        setPendingAuth(null);
+        setSteamAuthLoading(false);
+        setLoading(false);
+        setError(result.error || 'Sign-in expired. Please try again.');
+      } catch (err) {
+        if (cancelled) return;
+        setPendingAuth(null);
+        setSteamAuthLoading(false);
+        setLoading(false);
+        setError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      }
+    };
+
+    void poll();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [pendingAuth, router]);
+
+  const cancelPendingAuth = () => {
+    setPendingAuth(null);
+    setSteamAuthLoading(false);
+    setLoading(false);
+    setError('');
+  };
+
   const handleSteamSignIn = async () => {
     setSteamAuthLoading(true);
     setError('');
 
     try {
-      const response = await apiClient.get<{ url: string }>(
+      const response = await apiClient.get<{ url: string; state: string }>(
         `/auth/steam/start?redirectTo=${encodeURIComponent('/setup?platform=steam')}`,
       );
-      window.location.href = response.url;
+      window.open(response.url, '_blank', 'noopener,noreferrer');
+      setPendingAuth({ provider: 'steam', state: response.state, url: response.url });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start Steam sign-in');
       setSteamAuthLoading(false);
@@ -218,8 +291,9 @@ function SetupPageContent() {
         setXboxDevice(flow);
         setXboxStatus('Waiting for Microsoft approval...');
       } else if (xboxAuthMode === 'auth_code') {
-        const response = await apiClient.get<{ url: string }>('/auth/xbox/url?redirectTo=/xbox');
-        window.location.href = response.url;
+        const response = await apiClient.get<{ url: string; state: string }>('/auth/xbox/url?redirectTo=/xbox');
+        window.open(response.url, '_blank', 'noopener,noreferrer');
+        setPendingAuth({ provider: 'xbox', state: response.state, url: response.url });
       } else {
         setError('Xbox is not configured. Add a Client ID in Settings → Xbox OAuth Settings.');
       }
@@ -293,8 +367,36 @@ function SetupPageContent() {
                   disabled={steamAuthLoading}
                   className="w-full bg-[#1b2838] hover:bg-[#2a475e] border border-[var(--steam-accent)]/50 text-white font-semibold px-6 py-3 rounded disabled:opacity-50 disabled:cursor-not-allowed transition"
                 >
-                  {steamAuthLoading ? 'Redirecting to Steam...' : 'Sign in through Steam'}
+                  {pendingAuth?.provider === 'steam'
+                    ? 'Waiting for Steam sign-in...'
+                    : steamAuthLoading
+                      ? 'Starting Steam sign-in...'
+                      : 'Sign in through Steam'}
                 </button>
+
+                {pendingAuth?.provider === 'steam' && (
+                  <div className="border-t border-gray-700 pt-3 space-y-2">
+                    <p className="text-xs text-gray-400">
+                      Complete the sign-in in the browser tab we opened. This window will update automatically.
+                    </p>
+                    <a
+                      href={pendingAuth.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block text-center text-xs text-[var(--steam-accent)] hover:underline"
+                    >
+                      Open Steam again
+                    </a>
+                    <button
+                      type="button"
+                      onClick={cancelPendingAuth}
+                      className="w-full border border-gray-600 hover:border-gray-400 text-gray-300 px-4 py-2 rounded text-sm transition"
+                    >
+                      Cancel sign-in
+                    </button>
+                  </div>
+                )}
+
                 <p className="text-xs text-gray-500">
                   Steam sign-in only provides your Steam ID. A Steam Web API key is still needed for achievements.
                 </p>
@@ -507,7 +609,30 @@ function SetupPageContent() {
                 </div>
               )}
 
-              {!xboxDevice && (
+              {pendingAuth?.provider === 'xbox' && (
+                <div className="bg-gray-800 border border-[var(--xbox-accent)]/50 rounded p-4 space-y-2">
+                  <p className="text-sm text-gray-300">
+                    Complete the sign-in in the browser tab we opened. This window will update automatically.
+                  </p>
+                  <a
+                    href={pendingAuth.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-center text-xs text-[var(--xbox-accent)] hover:underline"
+                  >
+                    Open Microsoft sign-in again
+                  </a>
+                  <button
+                    type="button"
+                    onClick={cancelPendingAuth}
+                    className="w-full border border-gray-600 hover:border-gray-400 text-gray-300 px-4 py-2 rounded text-sm transition"
+                  >
+                    Cancel sign-in
+                  </button>
+                </div>
+              )}
+
+              {!xboxDevice && pendingAuth?.provider !== 'xbox' && (
                 <button
                   onClick={handleXboxSignIn}
                   disabled={loading || !xboxConfigLoaded || xboxAuthMode === 'none'}

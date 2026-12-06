@@ -3,11 +3,21 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import sharp from 'sharp';
+import type sharp from 'sharp';
 import { logger } from './logger.js';
 import { config } from './config.js';
 
 const execFileAsync = promisify(execFile);
+
+type SharpFactory = typeof sharp;
+let sharpFactoryPromise: Promise<SharpFactory> | null = null;
+
+async function getSharp(): Promise<SharpFactory> {
+  if (!sharpFactoryPromise) {
+    sharpFactoryPromise = import('sharp').then((module) => (module as unknown as { default: SharpFactory }).default);
+  }
+  return sharpFactoryPromise;
+}
 
 const IMAGES_BASE_DIR = config.IMAGES_DIR;
 
@@ -149,7 +159,7 @@ export class ImageStorage {
       // introduces unnecessary quality loss.
       if (imageType === 'grid') {
         try {
-          const gridMeta = await sharp(fileBuffer).metadata();
+          const gridMeta = await (await getSharp())(fileBuffer).metadata();
           const alreadyCorrectSize = gridMeta.width === 600 && gridMeta.height === 900;
           const alreadyJpeg = gridMeta.format === 'jpeg';
 
@@ -157,7 +167,7 @@ export class ImageStorage {
             // Already 600×900 JPEG — nothing to do.
             ext = '.jpg';
           } else {
-            let pipeline = sharp(fileBuffer);
+            let pipeline = (await getSharp())(fileBuffer);
             if (!alreadyCorrectSize) {
               pipeline = pipeline.resize(600, 900, { fit: 'cover', position: 'centre' });
             }
@@ -172,14 +182,14 @@ export class ImageStorage {
       // Resize hero images to 1920×620 JPEG.
       if (imageType === 'hero') {
         try {
-          const heroMeta = await sharp(fileBuffer).metadata();
+          const heroMeta = await (await getSharp())(fileBuffer).metadata();
           const alreadyCorrectSize = heroMeta.width === 1920 && heroMeta.height === 620;
           const alreadyJpeg = heroMeta.format === 'jpeg';
 
           if (alreadyCorrectSize && alreadyJpeg) {
             ext = '.jpg';
           } else {
-            let pipeline = sharp(fileBuffer);
+            let pipeline = (await getSharp())(fileBuffer);
             if (!alreadyCorrectSize) {
               pipeline = pipeline.resize(1920, 620, { fit: 'cover', position: 'centre' });
             }
@@ -194,14 +204,14 @@ export class ImageStorage {
       // Resize game icon images to 64×64 JPEG.
       if (imageType === 'icon' && achievementId === 'game') {
         try {
-          const iconMeta = await sharp(fileBuffer).metadata();
+          const iconMeta = await (await getSharp())(fileBuffer).metadata();
           const alreadyCorrectSize = iconMeta.width === 64 && iconMeta.height === 64;
           const alreadyJpeg = iconMeta.format === 'jpeg';
 
           if (alreadyCorrectSize && alreadyJpeg) {
             ext = '.jpg';
           } else {
-            let pipeline = sharp(fileBuffer);
+            let pipeline = (await getSharp())(fileBuffer);
             if (!alreadyCorrectSize) {
               pipeline = pipeline.resize(64, 64, { fit: 'cover', position: 'centre' });
             }
@@ -363,7 +373,7 @@ export class ImageStorage {
       if (imageType === 'grid') {
         try {
           const raw = await fs.promises.readFile(destPath);
-          const resized = await sharp(raw)
+          const resized = await (await getSharp())(raw)
             .resize(600, 900, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
@@ -379,7 +389,7 @@ export class ImageStorage {
       if (imageType === 'hero') {
         try {
           const raw = await fs.promises.readFile(destPath);
-          const resized = await sharp(raw)
+          const resized = await (await getSharp())(raw)
             .resize(1920, 620, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
@@ -395,7 +405,7 @@ export class ImageStorage {
       if (imageType === 'icon' && achievementId === 'game') {
         try {
           const raw = await fs.promises.readFile(destPath);
-          const resized = await sharp(raw)
+          const resized = await (await getSharp())(raw)
             .resize(64, 64, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
@@ -414,7 +424,7 @@ export class ImageStorage {
       if ((imageType === 'icon' || imageType === 'iconGray') && platform === 'xbox') {
         try {
           const raw = await fs.promises.readFile(destPath);
-          let pipeline = sharp(raw);
+          let pipeline = (await getSharp())(raw);
           const meta = await pipeline.metadata();
           const srcW = meta.width ?? 0;
           const srcH = meta.height ?? 0;
@@ -494,9 +504,9 @@ export class ImageStorage {
     const isGameIcon = imageType === 'icon' && achievementId === 'game';
     if (isGameIcon) {
       try {
-        const meta = await sharp(buffer).metadata();
+        const meta = await (await getSharp())(buffer).metadata();
         if (!(meta.width === 64 && meta.height === 64 && meta.format === 'jpeg')) {
-          data = await sharp(buffer)
+          data = await (await getSharp())(buffer)
             .resize(64, 64, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();

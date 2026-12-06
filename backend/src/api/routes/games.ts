@@ -1,7 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
-import sharp from 'sharp';
 import { Game } from '../../models/game.js';
 import { Profile } from '../../models/profile.js';
 import { Achievement } from '../../models/achievement.js';
@@ -545,6 +544,7 @@ export async function uploadGameImage(
     }
 
     const fileBuffer = await data.toBuffer();
+    const sharp = (await import('sharp')).default;
 
     if (fileBuffer.length > MAX_IMAGE_SIZE) {
       return reply.status(400).send({ error: 'File exceeds 10MB limit' });

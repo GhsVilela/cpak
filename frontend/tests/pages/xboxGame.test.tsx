@@ -6,7 +6,7 @@ const { apiGetMock } = vi.hoisted(() => ({ apiGetMock: vi.fn() }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=profile-1'),
+  useSearchParams: () => new URLSearchParams('id=title-123&profileId=profile-1'),
   usePathname: () => '/xbox/game/title-123',
 }));
 
@@ -89,9 +89,9 @@ describe('Xbox Game detail page — app/xbox/game/[id]/page.tsx (T021)', () => {
   const renderPage = async () => {
     const { default: XboxGamePage } = await import(
       // @ts-ignore
-      '../../app/xbox/game/[id]/page'
+      '../../app/xbox/game/page'
     );
-    render(<XboxGamePage params={Promise.resolve({ id: 'title-123' })} />);
+    render(<XboxGamePage />);
   };
 
   it('renders without crashing', async () => {

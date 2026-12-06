@@ -61,7 +61,7 @@ describe('GameHeroCard', () => {
     const user = userEvent.setup();
     render(<GameHeroCard game={mockGame} />);
     await user.click(screen.getByText('Half-Life 3'));
-    expect(pushMock).toHaveBeenCalledWith('/steam/game/12345?profileId=profile-1');
+    expect(pushMock).toHaveBeenCalledWith('/steam/game?id=12345&profileId=profile-1');
   });
 
   it('opens mobile actions without navigating', async () => {

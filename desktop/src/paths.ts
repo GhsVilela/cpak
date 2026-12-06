@@ -11,12 +11,11 @@ export interface RuntimePaths {
   dbDir: string;
   imagesDir: string;
   backupsDir: string;
-  nodeBin: string;
   mongodBin: string;
   backendDir: string;
   backendEntry: string;
   frontendDir: string;
-  frontendEntry: string;
+  frontendIndex: string;
 }
 
 function executableName(base: string): string {
@@ -55,9 +54,6 @@ export function getRuntimePaths(): RuntimePaths {
   const dataDir = getDataDir();
   const logsDir = path.join(dataDir, 'logs');
 
-  const nodeBin = process.env.CPAK_NODE_BIN
-    ?? (isPackaged ? path.join(resourcesDir, 'node', executableName('node')) : 'node');
-
   const mongodBin = process.env.CPAK_MONGOD_BIN
     ?? (isPackaged ? path.join(resourcesDir, 'mongodb', executableName('mongod')) : 'mongod');
 
@@ -69,9 +65,8 @@ export function getRuntimePaths(): RuntimePaths {
 
   const frontendDir = isPackaged
     ? path.join(resourcesDir, 'frontend')
-    : path.join(repoRoot, 'frontend', '.next', 'standalone');
-
-  const frontendEntry = path.join(frontendDir, 'server.js');
+    : path.join(repoRoot, 'frontend', 'out');
+  const frontendIndex = path.join(frontendDir, 'index.html');
 
   return {
     isPackaged,
@@ -82,12 +77,11 @@ export function getRuntimePaths(): RuntimePaths {
     dbDir: path.join(dataDir, 'db'),
     imagesDir: path.join(dataDir, 'images'),
     backupsDir: path.join(dataDir, 'backups'),
-    nodeBin,
     mongodBin,
     backendDir,
     backendEntry,
     frontendDir,
-    frontendEntry,
+    frontendIndex,
   };
 }
 
@@ -100,20 +94,19 @@ export function ensureDataDirs(paths: RuntimePaths): void {
 export function assertRuntimeFiles(paths: RuntimePaths): void {
   const required: Array<[string, string]> = [
     ['backend entry', paths.backendEntry],
-    ['frontend entry', paths.frontendEntry],
+    ['frontend index', paths.frontendIndex],
   ];
 
-  // In development Node and mongod may be resolved through PATH, so only check
-  // explicit filesystem paths.
-  if (path.isAbsolute(paths.nodeBin)) required.unshift(['Node runtime', paths.nodeBin]);
+  // In development mongod may be resolved through PATH, so only check explicit
+  // filesystem paths.
   if (path.isAbsolute(paths.mongodBin)) required.unshift(['mongod binary', paths.mongodBin]);
 
   for (const [label, file] of required) {
     if (!fs.existsSync(file)) {
       throw new Error(
         `${label} not found at ${file}.\n\n` +
-        'For development, build the backend and frontend first, and make sure node/mongod are on PATH ' +
-        '(or set CPAK_NODE_BIN / CPAK_MONGOD_BIN).',
+        'For development, build the backend and frontend first, and make sure mongod is on PATH ' +
+        '(or set CPAK_MONGOD_BIN).',
       );
     }
   }

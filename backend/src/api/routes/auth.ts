@@ -23,14 +23,24 @@ const refreshBodySchema = z.object({
 // ---------------------------------------------------------------------------
 
 const STATE_TTL_MS = 10 * 60 * 1000;
-const steamStates = new Map<string, { redirectTo: string; expiresAt: number }>();
 
-/**
- * Build the state parameter: base64-encoded JSON with CSRF token + redirectTo.
- */
-function buildState(redirectTo: string): string {
-  const payload = { redirectTo, csrf: Math.random().toString(36).slice(2) };
-  return Buffer.from(JSON.stringify(payload)).toString('base64');
+type AuthState = {
+  redirectTo: string;
+  expiresAt: number;
+  status: 'pending' | 'complete' | 'error';
+  steamId?: string;
+  profileId?: string;
+  error?: string;
+};
+
+const steamStates = new Map<string, AuthState>();
+const xboxStates = new Map<string, AuthState>();
+
+function pruneStates(states: Map<string, AuthState>): void {
+  const now = Date.now();
+  for (const [key, value] of states) {
+    if (value.expiresAt <= now) states.delete(key);
+  }
 }
 
 /**
@@ -207,13 +217,15 @@ export async function steamAuthRoutes(fastify: FastifyInstance) {
     const state = crypto.randomBytes(24).toString('hex');
 
     const now = Date.now();
-    for (const [key, value] of steamStates) {
-      if (value.expiresAt <= now) steamStates.delete(key);
-    }
-    steamStates.set(state, { redirectTo, expiresAt: now + STATE_TTL_MS });
+    pruneStates(steamStates);
+    steamStates.set(state, {
+      redirectTo,
+      expiresAt: now + STATE_TTL_MS,
+      status: 'pending',
+    });
 
     const returnTo = `${callbackUrl}?state=${encodeURIComponent(state)}`;
-    return reply.send({ url: buildSteamLoginUrl(returnTo, origin) });
+    return reply.send({ url: buildSteamLoginUrl(returnTo, origin), state });
   });
 
   /**
@@ -237,11 +249,13 @@ export async function steamAuthRoutes(fastify: FastifyInstance) {
       );
     }
 
-    steamStates.delete(state);
+    stateEntry.expiresAt = Date.now() + 5 * 60 * 1000;
 
     if (req.query['openid.mode'] === 'cancel') {
+      stateEntry.status = 'error';
+      stateEntry.error = 'Steam sign-in was cancelled.';
       return reply.redirect(
-        appendQuery(redirectTo, { steamError: 'Steam sign-in was cancelled.' }),
+        appendQuery(redirectTo, { steamError: stateEntry.error }),
         302,
       );
     }
@@ -249,23 +263,55 @@ export async function steamAuthRoutes(fastify: FastifyInstance) {
     try {
       const steamId = await validateSteamAssertion(req.query);
       if (!steamId) {
+        stateEntry.status = 'error';
+        stateEntry.error = 'Steam could not verify the sign-in response.';
         return reply.redirect(
-          appendQuery(redirectTo, { steamError: 'Steam could not verify the sign-in response.' }),
+          appendQuery(redirectTo, { steamError: stateEntry.error }),
           302,
         );
       }
 
+      stateEntry.status = 'complete';
+      stateEntry.steamId = steamId;
       return reply.redirect(
         appendQuery(redirectTo, { steamId, steamSignedIn: '1' }),
         302,
       );
     } catch (err) {
       logger.warn({ error: err }, 'Steam OpenID validation failed');
+      stateEntry.status = 'error';
+      stateEntry.error = 'Steam sign-in failed. Please try again.';
       return reply.redirect(
-        appendQuery(redirectTo, { steamError: 'Steam sign-in failed. Please try again.' }),
+        appendQuery(redirectTo, { steamError: stateEntry.error }),
         302,
       );
     }
+  });
+
+  /**
+   * GET /api/auth/steam/status?state=...
+   * Polled by the setup page after opening Steam in the system browser.
+   */
+  fastify.get('/status', async (
+    req: FastifyRequest<{ Querystring: { state?: string } }>,
+    reply: FastifyReply,
+  ) => {
+    const state = req.query.state;
+    if (!state) {
+      return reply.status(400).send({ status: 'error', error: 'state is required' });
+    }
+
+    const entry = steamStates.get(state);
+    if (!entry || entry.expiresAt < Date.now()) {
+      steamStates.delete(state);
+      return reply.send({ status: 'expired', error: 'Steam sign-in expired. Please try again.' });
+    }
+
+    return reply.send({
+      status: entry.status,
+      ...(entry.steamId ? { steamId: entry.steamId } : {}),
+      ...(entry.error ? { error: entry.error } : {}),
+    });
   });
 }
 
@@ -291,11 +337,19 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     const redirectTo = safeRedirectTo(req.query.redirectTo, '/setup');
-    const state = buildState(redirectTo);
+    const state = crypto.randomBytes(24).toString('hex');
+    const now = Date.now();
+    pruneStates(xboxStates);
+    xboxStates.set(state, {
+      redirectTo,
+      expiresAt: now + STATE_TTL_MS,
+      status: 'pending',
+    });
+
     const adapter = createXboxAdapter();
     const url = adapter.getAuthorizeUrl(settings.clientId, settings.redirectUri, state);
 
-    return reply.send({ url });
+    return reply.send({ url, state });
   });
 
   /**
@@ -373,39 +427,38 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     reply: FastifyReply,
   ) => {
     const { code, state, error, error_description } = req.query;
-    const { redirectTo } = parseState(state || '');
+    const stateEntry = state ? xboxStates.get(state) : undefined;
+    const legacyState = parseState(state || '');
+    const redirectTo = stateEntry?.redirectTo ?? legacyState.redirectTo;
+
+    if (stateEntry) {
+      stateEntry.expiresAt = Date.now() + 5 * 60 * 1000;
+    }
+
+    const fail = (message: string) => {
+      if (stateEntry) {
+        stateEntry.status = 'error';
+        stateEntry.error = message;
+      }
+      return reply.redirect(
+        appendQuery(redirectTo, { error: 'xbox_auth_failed', message }),
+        302,
+      );
+    };
 
     if (error) {
       logger.warn({ error, error_description }, 'Xbox OAuth callback received error');
-      return reply.redirect(
-        appendQuery(redirectTo, {
-          error: 'xbox_auth_failed',
-          message: error_description || error,
-        }),
-        302,
-      );
+      return fail(error_description || error);
     }
 
     if (!code) {
-      return reply.redirect(
-        appendQuery(redirectTo, {
-          error: 'xbox_auth_failed',
-          message: 'No authorization code received',
-        }),
-        302,
-      );
+      return fail('No authorization code received');
     }
 
     try {
       const settings = await getXboxOAuthSettings();
       if (!settings) {
-        return reply.redirect(
-          appendQuery(redirectTo, {
-            error: 'xbox_auth_failed',
-            message: 'Xbox OAuth not configured',
-          }),
-          302,
-        );
+        return fail('Xbox OAuth not configured');
       }
 
       const adapter = createXboxAdapter();
@@ -417,6 +470,11 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
       );
       const { profileId } = await upsertXboxProfile(tokenBundle);
 
+      if (stateEntry) {
+        stateEntry.status = 'complete';
+        stateEntry.profileId = profileId;
+      }
+
       return reply.redirect(
         appendQuery(redirectTo, { profileId, success: 'true' }),
         302,
@@ -424,11 +482,34 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Authentication failed';
       logger.error({ error: err }, 'Xbox OAuth callback failed');
-      return reply.redirect(
-        appendQuery(redirectTo, { error: 'xbox_auth_failed', message }),
-        302,
-      );
+      return fail(message);
     }
+  });
+
+  /**
+   * GET /api/auth/xbox/status?state=...
+   * Polled by the setup page after opening Microsoft in the system browser.
+   */
+  fastify.get('/status', async (
+    req: FastifyRequest<{ Querystring: { state?: string } }>,
+    reply: FastifyReply,
+  ) => {
+    const state = req.query.state;
+    if (!state) {
+      return reply.status(400).send({ status: 'error', error: 'state is required' });
+    }
+
+    const entry = xboxStates.get(state);
+    if (!entry || entry.expiresAt < Date.now()) {
+      xboxStates.delete(state);
+      return reply.send({ status: 'expired', error: 'Xbox sign-in expired. Please start again.' });
+    }
+
+    return reply.send({
+      status: entry.status,
+      ...(entry.profileId ? { profileId: entry.profileId } : {}),
+      ...(entry.error ? { error: entry.error } : {}),
+    });
   });
 
   /**

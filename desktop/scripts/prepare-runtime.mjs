@@ -2,7 +2,6 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { installNode, NODE_VERSION } from './fetch-node.mjs';
 import { installMongo, MONGODB_VERSION } from './fetch-mongodb.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -11,12 +10,12 @@ const runtimeDir = path.join(repoRoot, 'desktop', 'runtime');
 
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
-function run(command, args, cwd) {
+function run(command, args, cwd, extraEnv = {}) {
   console.log(`\n> ${command} ${args.join(' ')}  (${cwd})`);
   const result = spawnSync(command, args, {
     cwd,
     stdio: 'inherit',
-    env: process.env,
+    env: { ...process.env, ...extraEnv },
     // Node 22 on Windows can no longer spawn .cmd files without a shell.
     shell: process.platform === 'win32',
   });
@@ -50,7 +49,10 @@ function ensureFrontendBuilt() {
   if (!fs.existsSync(path.join(frontendDir, 'node_modules'))) {
     run(npmCommand, ['ci', '--no-audit', '--no-fund'], frontendDir);
   }
-  run(npmCommand, ['run', 'build'], frontendDir);
+  // Always start from a clean Next cache: the desktop build uses a static
+  // export, while Docker builds may have left a standalone build behind.
+  fs.rmSync(path.join(frontendDir, '.next'), { recursive: true, force: true });
+  run(npmCommand, ['run', 'build'], frontendDir, { CPAK_DESKTOP_STATIC: '1' });
 }
 
 function stageBackend() {
@@ -68,36 +70,27 @@ function stageBackend() {
 
 function stageFrontend() {
   const frontendDir = path.join(repoRoot, 'frontend');
-  const standalone = path.join(frontendDir, '.next', 'standalone');
+  const staticOut = path.join(frontendDir, 'out');
   const destination = path.join(runtimeDir, 'frontend');
 
-  if (!fs.existsSync(standalone)) {
-    throw new Error(`Next.js standalone output not found: ${standalone}`);
+  if (!fs.existsSync(path.join(staticOut, 'index.html'))) {
+    throw new Error(`Next.js static export not found: ${staticOut}`);
   }
 
   fs.mkdirSync(destination, { recursive: true });
-  fs.cpSync(standalone, destination, { recursive: true });
-  copyIfExists(
-    path.join(frontendDir, '.next', 'static'),
-    path.join(destination, '.next', 'static'),
-  );
-  copyIfExists(
-    path.join(frontendDir, 'public'),
-    path.join(destination, 'public'),
-  );
+  fs.cpSync(staticOut, destination, { recursive: true });
 }
 
 function verifyRuntime(skipDownload) {
   const required = [
     path.join(runtimeDir, 'backend', 'dist', 'api', 'server.js'),
-    path.join(runtimeDir, 'frontend', 'server.js'),
+    fs.existsSync(path.join(runtimeDir, 'frontend', 'index.html'))
+      ? path.join(runtimeDir, 'frontend', 'index.html')
+      : path.join(runtimeDir, 'frontend', 'server.js'),
   ];
 
   if (!skipDownload) {
     required.unshift(
-      process.platform === 'win32'
-        ? path.join(runtimeDir, 'node', 'node.exe')
-        : path.join(runtimeDir, 'node', 'node'),
       process.platform === 'win32'
         ? path.join(runtimeDir, 'mongodb', 'mongod.exe')
         : path.join(runtimeDir, 'mongodb', 'mongod'),
@@ -142,19 +135,15 @@ async function main() {
   stageFrontend();
 
   if (!skipDownload) {
-    console.log('\nPreparing bundled Node.js runtime...');
-    await installNode(path.join(runtimeDir, 'node'));
-
     console.log('\nPreparing bundled MongoDB...');
     await installMongo(path.join(runtimeDir, 'mongodb'));
   } else {
-    console.warn('\nSkipping Node.js/MongoDB download (--skip-download).');
+    console.warn('\nSkipping MongoDB download (--skip-download).');
   }
 
   verifyRuntime(skipDownload);
 
   console.log('\nDesktop runtime ready:');
-  console.log(`  Node.js: ${NODE_VERSION}`);
   console.log(`  MongoDB: ${MONGODB_VERSION}`);
   console.log(`  Runtime: ${runtimeDir}`);
 }

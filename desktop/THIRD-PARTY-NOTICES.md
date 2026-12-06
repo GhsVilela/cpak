@@ -2,7 +2,7 @@
 
 The CPAK desktop build bundles the following runtime components:
 
-- **Node.js** — MIT-style license. The license file is copied into `resources/node/` during packaging.
+- **Node.js** — provided by Electron's embedded Node.js runtime; no separate Node.js binary is bundled.
 - **MongoDB Community Server** — distributed under the Server Side Public License (SSPL). The license file shipped with the MongoDB archive is copied into `resources/mongodb/` during packaging.
 - **Electron, Chromium and application dependencies** — see their respective licenses in the release archives.
 

@@ -1,11 +1,13 @@
 import { app, BrowserWindow, dialog, shell, Tray } from 'electron';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { getOrCreateEncryptionKey } from './encryption';
 import { findFreePort, isPortAvailable, waitForHttp, waitForTcp } from './health';
 import { assertRuntimeFiles, ensureDataDirs, getRuntimePaths, RuntimePaths } from './paths';
 import { startProxy } from './proxy';
-import { ManagedProcess, spawnManaged } from './sidecars/managed';
+import { ManagedProcess } from './sidecars/managed';
+import { startBackend } from './sidecars/backend';
 import { startMongo } from './sidecars/mongodb';
 import { createTray } from './tray';
 
@@ -15,25 +17,18 @@ let proxyServer: http.Server | null = null;
 let sidecars: ManagedProcess[] = [];
 let shutdownPromise: Promise<void> | null = null;
 let shutdownComplete = false;
+const startupStartedAt = Date.now();
 
-const AUTH_NAVIGATION_HOSTS = [
-  'steamcommunity.com',
-  'steampowered.com',
-  'login.microsoftonline.com',
-  'login.live.com',
-  'login.microsoft.com',
-  'account.live.com',
-  'microsoft.com',
-];
-
-function isAuthNavigation(url: string): boolean {
+function logStartup(runtime: RuntimePaths, message: string): void {
+  const line = `[startup +${Date.now() - startupStartedAt}ms] ${message}`;
+  console.log(line);
   try {
-    const host = new URL(url).hostname.toLowerCase();
-    return AUTH_NAVIGATION_HOSTS.some(
-      (allowed) => host === allowed || host.endsWith(`.${allowed}`),
+    fs.appendFileSync(
+      path.join(runtime.logsDir, 'startup.log'),
+      `${new Date().toISOString()} ${line}\n`,
     );
   } catch {
-    return false;
+    // Logging must never prevent startup.
   }
 }
 
@@ -105,7 +100,6 @@ function createWindow(runtime: RuntimePaths): void {
       url.startsWith('http://127.0.0.1:')
       || url.startsWith('http://localhost:')
       || url.startsWith('data:')
-      || isAuthNavigation(url)
     ) {
       return;
     }
@@ -155,10 +149,10 @@ async function bootstrap(): Promise<void> {
   ensureDataDirs(runtime);
   assertRuntimeFiles(runtime);
   createWindow(runtime);
+  logStartup(runtime, 'splash window created');
 
   try {
-    const [mongoPort, apiPort, webPort] = await Promise.all([
-      findFreePort(),
+    const [mongoPort, apiPort] = await Promise.all([
       findFreePort(),
       findFreePort(),
     ]);
@@ -168,6 +162,12 @@ async function bootstrap(): Promise<void> {
       || process.env.ENCRYPTION_KEY
       || getOrCreateEncryptionKey(runtime.dataDir, { portable: portableData });
 
+    const commonEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      NODE_ENV: 'production',
+      NEXT_TELEMETRY_DISABLED: '1',
+    };
+
     const mongo = startMongo({
       mongodBin: runtime.mongodBin,
       dbDir: runtime.dbDir,
@@ -175,18 +175,14 @@ async function bootstrap(): Promise<void> {
       port: mongoPort,
     });
     sidecars.push(mongo);
+
     await waitForTcp('127.0.0.1', mongoPort, 60_000);
+    logStartup(runtime, 'MongoDB ready');
 
-    const commonEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      NODE_ENV: 'production',
-      NEXT_TELEMETRY_DISABLED: '1',
-    };
-
-    const backend = spawnManaged({
-      name: 'backend',
-      command: runtime.nodeBin,
-      args: [runtime.backendEntry],
+    // Run the backend with Electron's embedded Node. This removes the separate
+    // ~84 MB Node runtime from the desktop package.
+    const backend = startBackend({
+      entry: runtime.backendEntry,
       cwd: runtime.backendDir,
       logsDir: runtime.logsDir,
       env: {
@@ -200,27 +196,20 @@ async function bootstrap(): Promise<void> {
         ALLOWED_ORIGINS: `http://127.0.0.1:${proxyPort},http://localhost:${proxyPort}`,
         ENCRYPTION_KEY: encryptionKey,
         LOG_LEVEL: process.env.CPAK_LOG_LEVEL ?? 'info',
+        CPAK_BACKEND_MAIN: '1',
       },
     });
     sidecars.push(backend);
+
     await waitForHttp(`http://127.0.0.1:${apiPort}/api/health`, 120_000);
+    logStartup(runtime, 'backend ready (static frontend)');
 
-    const frontend = spawnManaged({
-      name: 'frontend',
-      command: runtime.nodeBin,
-      args: [runtime.frontendEntry],
-      cwd: runtime.frontendDir,
-      logsDir: runtime.logsDir,
-      env: {
-        ...commonEnv,
-        PORT: String(webPort),
-        HOSTNAME: '127.0.0.1',
-      },
+    proxyServer = await startProxy({
+      port: proxyPort,
+      apiPort,
+      staticDir: runtime.frontendDir,
     });
-    sidecars.push(frontend);
-    await waitForHttp(`http://127.0.0.1:${webPort}/`, 120_000);
-
-    proxyServer = await startProxy({ port: proxyPort, apiPort, webPort });
+    logStartup(runtime, 'loopback proxy ready');
 
     if (!mainWindow) {
       createWindow(runtime);
@@ -228,6 +217,7 @@ async function bootstrap(): Promise<void> {
     const appUrl = `http://127.0.0.1:${proxyPort}/`;
     await mainWindow!.loadURL(appUrl);
     mainWindow!.show();
+    logStartup(runtime, 'application window loaded');
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     dialog.showErrorBox(

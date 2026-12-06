@@ -11,9 +11,9 @@ Each desktop package contains:
 ```text
 CPAK
 ├─ Electron shell
-├─ Node.js runtime (runs Fastify and Next.js)
+├─ Electron's embedded Node.js (utilityProcess, runs Fastify)
 ├─ Fastify backend
-├─ Next.js standalone frontend
+├─ Next.js static frontend
 ├─ MongoDB Community Server (mongod)
 └─ loopback reverse proxy
 ```
@@ -24,9 +24,12 @@ At startup the Electron shell:
 2. Starts `mongod` on a free loopback port.
 3. Starts the Fastify backend on a free loopback port.
 4. Waits for `GET /api/health`.
-5. Starts the Next.js standalone server on a free loopback port.
-6. Starts a proxy on `http://127.0.0.1:18080` that routes `/api/*` to Fastify and everything else to Next.js.
-7. Opens the app window at `http://127.0.0.1:18080`.
+5. Starts a loopback proxy on `http://127.0.0.1:18080` that serves the static frontend and routes `/api/*` to Fastify.
+6. Opens the app window at `http://127.0.0.1:18080`.
+
+The desktop build uses a static Next.js export and runs the Fastify backend through Electron's embedded Node.js via `utilityProcess`. A separate Node.js runtime is no longer bundled. Docker deployments continue to use Next.js standalone mode.
+
+Steam and Microsoft sign-in open in the system browser. The app stays on the setup screen, shows a **Cancel sign-in** button, and polls the local backend for completion. It never navigates the main app window to a third-party login page.
 
 Using a single loopback origin means the frontend keeps using its relative `/api` URLs and no CORS configuration is needed for normal use.
 
@@ -78,10 +81,9 @@ npm run dist:linux   # run on Linux
 `prepare:runtime` will:
 
 1. Build the backend and stage production-only dependencies.
-2. Build the frontend and copy `.next/standalone`, `.next/static`, and `public`.
-3. Download and verify the pinned Node.js 22 runtime.
-4. Download and verify the pinned MongoDB archive.
-5. Assemble `desktop/runtime/`.
+2. Build the frontend as a static export and copy `out/`.
+3. Download and verify the pinned MongoDB archive.
+4. Assemble `desktop/runtime/`.
 
 Then electron-builder writes artifacts to `desktop/release/`.
 
@@ -89,9 +91,11 @@ Then electron-builder writes artifacts to `desktop/release/`.
 
 ```text
 cpak-Setup-<version>.exe        NSIS installer, per-user, no admin required
-cpak-<version>-portable.exe     single portable executable
-cpak-<version>-x64.zip          unpacked application
+cpak-<version>-portable.exe     single self-extracting executable (slow)
+cpak-<version>-x64.zip          portable folder (recommended)
 ```
+
+> **Use the zip for portable testing.** The single-file `portable.exe` extracts the entire unpacked application (about 485 MB) to `%TEMP%` on every launch. On the test machine this took about **86.5 seconds** to reach the app, while the unpacked/installed app started in about **3.5 seconds**. The zip only needs to be extracted once.
 
 The Windows builds are **unsigned**. Users will normally see a SmartScreen warning:
 
@@ -195,7 +199,7 @@ The first screen asks for the server URL. The URL is saved locally. Press the An
 
 `.github/workflows/desktop-release.yml` builds on:
 
-- `windows-latest` → Windows installer, portable executable, zip
+- `windows-latest` → Windows installer, portable executable, and the recommended portable-folder zip
 - `ubuntu-22.04` → AppImage, deb, rpm, tar.gz
 
 Artifacts are attached to GitHub Releases with `SHA256SUMS-desktop.txt`; the Android workflow publishes `SHA256SUMS-android.txt`.

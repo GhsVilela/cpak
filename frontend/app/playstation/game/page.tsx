@@ -1,12 +1,12 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { apiClient } from '../../../../services/apiClient';
-import TrophyIcon from '../../../../components/TrophyIcon';
-import TrophyCounts from '../../../../components/TrophyCounts';
-import AchievementRarity from '../../../../components/AchievementRarity';
-import { isPlatformListUrl } from '../../../../lib/navigation';
+import { apiClient } from '../../../services/apiClient';
+import TrophyIcon from '../../../components/TrophyIcon';
+import TrophyCounts from '../../../components/TrophyCounts';
+import AchievementRarity from '../../../components/AchievementRarity';
+import { isPlatformListUrl } from '../../../lib/navigation';
 
 interface Game {
   _id: string;
@@ -274,12 +274,10 @@ function TrophyGroupSection({
   );
 }
 
-// Make this page dynamic (not static)
-export const dynamic = 'force-dynamic';
-export default function PlayStationGameDetailsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+function PlayStationGameDetailsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const id = searchParams.get('id') ?? '';
   const profileId = searchParams.get('profileId');
   const returnTo = searchParams.get('returnTo');
   const [game, setGame] = useState<Game | null>(null);
@@ -297,6 +295,12 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
   }, [id, profileId]);
 
   const loadGameDetails = async () => {
+    if (!id) {
+      setError('Game not found');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError('');
     try {
@@ -486,5 +490,19 @@ export default function PlayStationGameDetailsPage({ params }: { params: Promise
         )}
       </div>
     </div>
+  );
+}
+
+export default function PlayStationGameDetailsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-4xl">
+          <p className="text-gray-400">Loading game details...</p>
+        </div>
+      }
+    >
+      <PlayStationGameDetailsPageContent />
+    </Suspense>
   );
 }

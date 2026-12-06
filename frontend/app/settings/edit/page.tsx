@@ -1,9 +1,9 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { apiClient } from '../../../../services/apiClient';
-import TrophyBackupImportSection from '../../../../components/TrophyBackupImportSection';
+import { apiClient } from '../../../services/apiClient';
+import TrophyBackupImportSection from '../../../components/TrophyBackupImportSection';
 
 interface Profile {
   _id: string;
@@ -16,10 +16,6 @@ interface Profile {
   };
 }
 
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
-
 type CardStatus = { type: 'success' | 'error'; message: string } | null;
 
 const platformNames = {
@@ -28,10 +24,10 @@ const platformNames = {
   playstation: 'PlayStation',
 };
 
-export default function EditProfilePage({ params }: PageProps) {
-  const { id } = use(params);
+function EditProfilePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const id = searchParams.get('id') ?? '';
   const returnTo = searchParams.get('returnTo') || '/settings';
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,6 +52,12 @@ export default function EditProfilePage({ params }: PageProps) {
   }, [id]);
 
   const loadProfile = async () => {
+    if (!id) {
+      setError('Profile not found');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError('');
 
@@ -440,5 +442,13 @@ export default function EditProfilePage({ params }: PageProps) {
         </div>
       )}
     </div>
+  );
+}
+
+export default function EditProfilePage() {
+  return (
+    <Suspense fallback={<div className="animate-pulse text-gray-500">Loading profile...</div>}>
+      <EditProfilePageContent />
+    </Suspense>
   );
 }

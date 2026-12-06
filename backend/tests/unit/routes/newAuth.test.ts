@@ -82,6 +82,44 @@ describe('Steam and Xbox device auth routes', () => {
     expect(res.headers.location).toContain('steamSignedIn=1');
   });
 
+  it('returns the completed Steam result from the status endpoint', async () => {
+    const startRes = await app.inject({
+      method: 'GET',
+      url: '/auth/steam/start?redirectTo=%2Fsetup%3Fplatform%3Dsteam',
+    });
+    expect(startRes.statusCode).toBe(200);
+
+    const returnTo = new URL(buildSteamLoginUrlMock.mock.calls[0][0] as string);
+    const state = returnTo.searchParams.get('state');
+    validateSteamAssertionMock.mockResolvedValue('76561198000000000');
+
+    await app.inject({
+      method: 'GET',
+      url: `/auth/steam/callback?state=${state}&openid.mode=id_res`,
+    });
+
+    const status = await app.inject({
+      method: 'GET',
+      url: `/auth/steam/status?state=${state}`,
+    });
+
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toMatchObject({
+      status: 'complete',
+      steamId: '76561198000000000',
+    });
+  });
+
+  it('reports an expired Xbox status for an unknown state', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/auth/xbox/status?state=missing',
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('expired');
+  });
+
   it('rejects a callback with an unknown state', async () => {
     const res = await app.inject({
       method: 'GET',

@@ -1,10 +1,10 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { apiClient } from '../../../../services/apiClient';
-import AchievementRarity from '../../../../components/AchievementRarity';
-import { isPlatformListUrl } from '../../../../lib/navigation';
+import { apiClient } from '../../../services/apiClient';
+import AchievementRarity from '../../../components/AchievementRarity';
+import { isPlatformListUrl } from '../../../lib/navigation';
 
 interface Game {
   _id: string;
@@ -250,13 +250,11 @@ function AchievementGroupSection({
   );
 }
 
-// Make this page dynamic (not static)
-export const dynamic = 'force-dynamic';
 
-export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+function XboxGameDetailsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const id = searchParams.get('id') ?? '';
   const profileId = searchParams.get('profileId');
   const returnTo = searchParams.get('returnTo');
   const [game, setGame] = useState<Game | null>(null);
@@ -274,6 +272,12 @@ export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: 
   }, [id, profileId]);
 
   const loadGameDetails = async () => {
+    if (!id) {
+      setError('Game not found');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError('');
 
@@ -454,5 +458,19 @@ export default function XboxGameDetailsPage({ params }: { params: Promise<{ id: 
         )}
       </div>
     </div>
+  );
+}
+
+export default function XboxGameDetailsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-4xl">
+          <p className="text-gray-400">Loading game details...</p>
+        </div>
+      }
+    >
+      <XboxGameDetailsPageContent />
+    </Suspense>
   );
 }

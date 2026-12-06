@@ -6,7 +6,7 @@ const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
   usePathname: () => '/settings/edit/profile-1',
-  useSearchParams: () => ({ get: () => null }),
+  useSearchParams: () => new URLSearchParams('id=profile-1'),
 }));
 
 const mockGet = vi.fn();
@@ -55,9 +55,9 @@ const playstationProfile = {
 const renderEditPage = async () => {
   const { default: EditProfilePage } = await import(
     // @ts-ignore
-    '../../app/settings/edit/[id]/page'
+    '../../app/settings/edit/page'
   );
-  render(<EditProfilePage params={Promise.resolve({ id: 'profile-1' })} />);
+  render(<EditProfilePage />);
 };
 
 describe('Settings Edit page — app/settings/edit/[id]/page.tsx', () => {

@@ -17,8 +17,6 @@ extraResources:
     to: backend
   - from: runtime/frontend
     to: frontend
-  - from: runtime/node
-    to: node
   - from: runtime/mongodb
     to: mongodb
 
@@ -36,6 +34,9 @@ win:
     - target: zip
       arch: [x64]
   icon: build/icon.png
+  electronLanguages:
+    - en-US
+    - pt-BR
   artifactName: cpak-${version}-${arch}.${ext}
 
 nsis:
@@ -62,5 +63,8 @@ linux:
       arch: [x64]
   category: Utility
   icon: build/icon.png
+  electronLanguages:
+    - en-US
+    - pt-BR
   maintainer: ghsvilela <ghsvilela@users.noreply.github.com>
   artifactName: cpak-${version}-${arch}.${ext}
