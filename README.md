@@ -250,11 +250,13 @@ In addition to the Docker image, CPAK can be packaged as:
 - **Linux x64**: AppImage, `.deb`, `.rpm`, and `.tar.gz`
 - **Android**: a Capacitor client APK that connects to a self-hosted CPAK server
 
-Desktop builds use Electron's embedded Node.js for the Fastify backend, serve a static Next.js frontend, and bundle MongoDB through a single loopback origin. Android does not run the server on-device; it connects to an existing CPAK instance.
+Desktop builds use Electron's embedded Node.js for the Fastify backend, store data in a local SQLite database, and serve a static Next.js frontend through a single loopback origin. MongoDB is only used by Docker/self-hosted deployments. Android does not run the server on-device; it connects to an existing CPAK instance.
 
 See [docs/desktop-and-android.md](docs/desktop-and-android.md) for build instructions, signing, data locations, and troubleshooting.
 
 > Windows artifacts are unsigned and will show a SmartScreen warning. Prefer the portable-folder zip over the single-file portable exe: the exe extracts the full app to `%TEMP%` on every launch. The Android APK uses a self-signed keystore and must be sideloaded.
+
+Desktop builds from before the SQLite release stored data in `data/db/`. Export or back up that data with the old build before upgrading; the new build no longer opens the bundled MongoDB directory.
 
 ## Development
 

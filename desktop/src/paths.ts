@@ -8,18 +8,12 @@ export interface RuntimePaths {
   resourcesDir: string;
   dataDir: string;
   logsDir: string;
-  dbDir: string;
   imagesDir: string;
   backupsDir: string;
-  mongodBin: string;
   backendDir: string;
   backendEntry: string;
   frontendDir: string;
   frontendIndex: string;
-}
-
-function executableName(base: string): string {
-  return process.platform === 'win32' ? `${base}.exe` : base;
 }
 
 export function getDataDir(): string {
@@ -54,9 +48,6 @@ export function getRuntimePaths(): RuntimePaths {
   const dataDir = getDataDir();
   const logsDir = path.join(dataDir, 'logs');
 
-  const mongodBin = process.env.CPAK_MONGOD_BIN
-    ?? (isPackaged ? path.join(resourcesDir, 'mongodb', executableName('mongod')) : 'mongod');
-
   const backendDir = isPackaged
     ? path.join(resourcesDir, 'backend')
     : path.join(repoRoot, 'backend');
@@ -74,10 +65,8 @@ export function getRuntimePaths(): RuntimePaths {
     resourcesDir,
     dataDir,
     logsDir,
-    dbDir: path.join(dataDir, 'db'),
     imagesDir: path.join(dataDir, 'images'),
     backupsDir: path.join(dataDir, 'backups'),
-    mongodBin,
     backendDir,
     backendEntry,
     frontendDir,
@@ -86,7 +75,7 @@ export function getRuntimePaths(): RuntimePaths {
 }
 
 export function ensureDataDirs(paths: RuntimePaths): void {
-  for (const dir of [paths.dataDir, paths.logsDir, paths.dbDir, paths.imagesDir, paths.backupsDir]) {
+  for (const dir of [paths.dataDir, paths.logsDir, paths.imagesDir, paths.backupsDir]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }
@@ -97,16 +86,11 @@ export function assertRuntimeFiles(paths: RuntimePaths): void {
     ['frontend index', paths.frontendIndex],
   ];
 
-  // In development mongod may be resolved through PATH, so only check explicit
-  // filesystem paths.
-  if (path.isAbsolute(paths.mongodBin)) required.unshift(['mongod binary', paths.mongodBin]);
-
   for (const [label, file] of required) {
     if (!fs.existsSync(file)) {
       throw new Error(
         `${label} not found at ${file}.\n\n` +
-        'For development, build the backend and frontend first, and make sure mongod is on PATH ' +
-        '(or set CPAK_MONGOD_BIN).',
+        'For development, build the backend and the static frontend first.',
       );
     }
   }

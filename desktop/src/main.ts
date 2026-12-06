@@ -3,12 +3,11 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { getOrCreateEncryptionKey } from './encryption';
-import { findFreePort, isPortAvailable, waitForHttp, waitForTcp } from './health';
+import { findFreePort, isPortAvailable, waitForHttp } from './health';
 import { assertRuntimeFiles, ensureDataDirs, getRuntimePaths, RuntimePaths } from './paths';
 import { startProxy } from './proxy';
 import { ManagedProcess } from './sidecars/managed';
 import { startBackend } from './sidecars/backend';
-import { startMongo } from './sidecars/mongodb';
 import { createTray } from './tray';
 
 let mainWindow: BrowserWindow | null = null;
@@ -54,7 +53,7 @@ function splashHtml(): string {
     <div class="wrap">
       <div class="logo">CPAK</div>
       <div class="spinner"></div>
-      <div class="hint">Starting MongoDB, API and web UI…</div>
+      <div class="hint">Starting the API and web UI…</div>
     </div>
   </body>
 </html>`;
@@ -152,10 +151,7 @@ async function bootstrap(): Promise<void> {
   logStartup(runtime, 'splash window created');
 
   try {
-    const [mongoPort, apiPort] = await Promise.all([
-      findFreePort(),
-      findFreePort(),
-    ]);
+    const apiPort = await findFreePort();
     const proxyPort = await resolveProxyPort();
     const portableData = Boolean(process.env.PORTABLE_EXECUTABLE_DIR || process.env.CPAK_DATA_DIR);
     const encryptionKey = process.env.CPAK_ENCRYPTION_KEY
@@ -168,19 +164,8 @@ async function bootstrap(): Promise<void> {
       NEXT_TELEMETRY_DISABLED: '1',
     };
 
-    const mongo = startMongo({
-      mongodBin: runtime.mongodBin,
-      dbDir: runtime.dbDir,
-      logsDir: runtime.logsDir,
-      port: mongoPort,
-    });
-    sidecars.push(mongo);
-
-    await waitForTcp('127.0.0.1', mongoPort, 60_000);
-    logStartup(runtime, 'MongoDB ready');
-
-    // Run the backend with Electron's embedded Node. This removes the separate
-    // ~84 MB Node runtime from the desktop package.
+    // Run the backend with Electron's embedded Node. Portable/local data is
+    // stored in SQLite, so no MongoDB process is started or bundled.
     const backend = startBackend({
       entry: runtime.backendEntry,
       cwd: runtime.backendDir,
@@ -189,7 +174,8 @@ async function bootstrap(): Promise<void> {
         ...commonEnv,
         API_PORT: String(apiPort),
         API_HOST: '127.0.0.1',
-        MONGO_URI: `mongodb://127.0.0.1:${mongoPort}/cpak`,
+        CPAK_STORAGE: 'sqlite',
+        SQLITE_PATH: path.join(runtime.dataDir, 'cpak.sqlite'),
         DATA_DIR: runtime.dataDir,
         IMAGES_DIR: runtime.imagesDir,
         BACKUP_DIR: runtime.backupsDir,
@@ -202,7 +188,7 @@ async function bootstrap(): Promise<void> {
     sidecars.push(backend);
 
     await waitForHttp(`http://127.0.0.1:${apiPort}/api/health`, 120_000);
-    logStartup(runtime, 'backend ready (static frontend)');
+    logStartup(runtime, 'backend ready (SQLite, static frontend)');
 
     proxyServer = await startProxy({
       port: proxyPort,

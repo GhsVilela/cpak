@@ -16,6 +16,15 @@ const configSchema = z.object({
   MONGO_URI: z.string().optional(),
   MONGO_USERNAME: z.string().optional(),
   MONGO_PASSWORD: z.string().optional(),
+  // Portable/local storage. MongoDB remains the default while the SQLite
+  // repositories are migrated one domain at a time.
+  SQLITE_PATH: z.string().optional(),
+  // Global storage switch for portable/local deployments. Domain-specific
+  // switches let the SQLite migration land incrementally without changing
+  // Docker's MongoDB default.
+  CPAK_STORAGE: z.enum(['mongodb', 'sqlite']).default('mongodb'),
+  CPAK_SETTINGS_STORAGE: z.enum(['mongodb', 'sqlite']).default('mongodb'),
+  CPAK_PROFILE_STORAGE: z.enum(['mongodb', 'sqlite']).default('mongodb'),
 
   // CORS - auto-detect from request headers in container deployment
   ALLOWED_ORIGINS: z.string().default('*'),
@@ -27,10 +36,11 @@ const configSchema = z.object({
 
 type RawConfig = z.infer<typeof configSchema>;
 
-export type Config = Omit<RawConfig, 'MONGO_URI' | 'IMAGES_DIR' | 'BACKUP_DIR'> & {
+export type Config = Omit<RawConfig, 'MONGO_URI' | 'IMAGES_DIR' | 'BACKUP_DIR' | 'SQLITE_PATH'> & {
   MONGO_URI: string;
   IMAGES_DIR: string;
   BACKUP_DIR: string;
+  SQLITE_PATH: string;
 };
 
 const parsed = configSchema.parse(process.env);
@@ -41,6 +51,7 @@ export const config: Config = {
   MONGO_URI: parsed.MONGO_URI || 'mongodb://localhost:27017/cpak',
   IMAGES_DIR: parsed.IMAGES_DIR || path.join(dataDir, 'images'),
   BACKUP_DIR: parsed.BACKUP_DIR || path.join(dataDir, 'backups'),
+  SQLITE_PATH: parsed.SQLITE_PATH || path.join(dataDir, 'cpak.sqlite'),
 };
 
 export function getApiPort(): number {

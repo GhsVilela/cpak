@@ -1,5 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { encrypt, decrypt, isEncrypted } from '../utils/crypto.js';
+import { config } from '../utils/config.js';
+import { createSqliteProfileModel } from '../db/sqlite/profileModel.js';
 
 export interface IProfile extends Document {
   platform: 'steam' | 'xbox' | 'playstation';
@@ -119,4 +121,12 @@ ProfileSchema.methods.toJSON = function() {
   return obj;
 };
 
-export const Profile = mongoose.model<IProfile>('Profile', ProfileSchema);
+const MongoProfile = mongoose.model<IProfile>('Profile', ProfileSchema);
+
+/**
+ * The public model keeps the Mongoose surface used throughout the app while
+ * allowing the same calls to run against SQLite for portable builds.
+ */
+export const Profile = config.CPAK_PROFILE_STORAGE === 'sqlite' || config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteProfileModel() as unknown as typeof MongoProfile)
+  : MongoProfile;

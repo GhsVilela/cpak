@@ -2,7 +2,6 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { installMongo, MONGODB_VERSION } from './fetch-mongodb.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..', '..');
@@ -81,21 +80,13 @@ function stageFrontend() {
   fs.cpSync(staticOut, destination, { recursive: true });
 }
 
-function verifyRuntime(skipDownload) {
+function verifyRuntime() {
   const required = [
     path.join(runtimeDir, 'backend', 'dist', 'api', 'server.js'),
     fs.existsSync(path.join(runtimeDir, 'frontend', 'index.html'))
       ? path.join(runtimeDir, 'frontend', 'index.html')
       : path.join(runtimeDir, 'frontend', 'server.js'),
   ];
-
-  if (!skipDownload) {
-    required.unshift(
-      process.platform === 'win32'
-        ? path.join(runtimeDir, 'mongodb', 'mongod.exe')
-        : path.join(runtimeDir, 'mongodb', 'mongod'),
-    );
-  }
 
   const missing = required.filter((file) => !fs.existsSync(file));
   if (missing.length > 0) {
@@ -115,13 +106,12 @@ function assertHostPlatform() {
     throw new Error(
       `"npm run ${lifecycle}" must run on a ${expected} host. ` +
       `This machine is ${process.platform}. ` +
-      'Build the Windows .exe on Windows and the Linux packages on Linux so the bundled Node.js and MongoDB binaries match the target.',
+      'Build the Windows .exe on Windows and the Linux packages on Linux so Electron native modules match the target.',
     );
   }
 }
 
 async function main() {
-  const skipDownload = process.argv.includes('--skip-download');
   assertHostPlatform();
 
   fs.rmSync(runtimeDir, { recursive: true, force: true });
@@ -134,17 +124,9 @@ async function main() {
   ensureFrontendBuilt();
   stageFrontend();
 
-  if (!skipDownload) {
-    console.log('\nPreparing bundled MongoDB...');
-    await installMongo(path.join(runtimeDir, 'mongodb'));
-  } else {
-    console.warn('\nSkipping MongoDB download (--skip-download).');
-  }
-
-  verifyRuntime(skipDownload);
+  verifyRuntime();
 
   console.log('\nDesktop runtime ready:');
-  console.log(`  MongoDB: ${MONGODB_VERSION}`);
   console.log(`  Runtime: ${runtimeDir}`);
 }
 

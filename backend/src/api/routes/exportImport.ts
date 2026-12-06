@@ -2,7 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { Profile } from '../../models/profile.js';
 import { Game } from '../../models/game.js';
 import { Achievement } from '../../models/achievement.js';
-import { Setting } from '../../models/setting.js';
+import { getSettingsRepository } from '../../db/settingsRepository.js';
 import { logger } from '../../utils/logger.js';
 
 interface ExportData {
@@ -24,11 +24,12 @@ export async function exportData(
   try {
     logger.info('[Export] Starting data export');
 
+    const settingsRepository = await getSettingsRepository();
     const [profiles, games, achievements, settings] = await Promise.all([
       Profile.find().lean(),
       Game.find().lean(),
       Achievement.find().lean(),
-      Setting.find().lean()
+      settingsRepository.exportRaw()
     ]);
 
     const exportData: ExportData = {
@@ -119,8 +120,8 @@ export async function importData(
 
     // Import settings (overwrite existing)
     if (data.settings && Array.isArray(data.settings)) {
-      await Setting.deleteMany({});
-      await Setting.insertMany(data.settings);
+      const settingsRepository = await getSettingsRepository();
+      await settingsRepository.replaceAll(data.settings);
       imported.settings = true;
     }
 

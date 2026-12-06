@@ -4,7 +4,8 @@ import multipart from '@fastify/multipart';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { config, getApiHost, getApiPort, getAllowedOrigins } from '../utils/config.js';
-import { connectDB } from '../utils/db.js';
+import { connectDB, disconnectDB } from '../utils/db.js';
+import { closeSqliteDatabase } from '../db/sqlite/connection.js';
 import { registerRoutes } from './routes/index.js';
 import { schedulerService } from '../services/scheduler.js';
 import { configService } from '../services/configService.js';
@@ -60,20 +61,24 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     },
   });
 
-  if (!skipDB) {
-    // Connect to MongoDB
-    await connectDB();
+  const useSqlite = config.CPAK_STORAGE === 'sqlite';
 
-    if (!skipMigrations && !deferMigrations) {
-      // Run database migrations
-      fastify.log.info('Running database migrations...');
-      try {
-        await migrateAchievementIndexes();
-        await migrateGameIndexes();
-        fastify.log.info('✓ Database migrations completed successfully');
-      } catch (error) {
-        fastify.log.error({ error }, '✗ Database migration failed');
-        throw error;
+  if (!skipDB) {
+    if (!useSqlite) {
+      // Connect to MongoDB for Docker/self-hosted deployments.
+      await connectDB();
+
+      if (!skipMigrations && !deferMigrations) {
+        // Run database migrations
+        fastify.log.info('Running database migrations...');
+        try {
+          await migrateAchievementIndexes();
+          await migrateGameIndexes();
+          fastify.log.info('✓ Database migrations completed successfully');
+        } catch (error) {
+          fastify.log.error({ error }, '✗ Database migration failed');
+          throw error;
+        }
       }
     }
 
@@ -101,12 +106,14 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
  * and the desktop window can load sooner.
  */
 export async function runDeferredStartupTasks(app: FastifyInstance): Promise<void> {
-  try {
-    await migrateAchievementIndexes();
-    await migrateGameIndexes();
-    app.log.info('✓ Deferred database migrations completed successfully');
-  } catch (error) {
-    app.log.error({ error }, '✗ Deferred database migration failed');
+  if (config.CPAK_STORAGE !== 'sqlite') {
+    try {
+      await migrateAchievementIndexes();
+      await migrateGameIndexes();
+      app.log.info('✓ Deferred database migrations completed successfully');
+    } catch (error) {
+      app.log.error({ error }, '✗ Deferred database migration failed');
+    }
   }
 
   try {
@@ -135,18 +142,19 @@ if (isDirectRun) {
     process.exit(1);
   }
 
-  // Graceful shutdown
-  process.on('SIGINT', async () => {
-    app.log.info('SIGINT received, closing server...');
+  const shutdown = async (signal: string): Promise<void> => {
+    app.log.info(`${signal} received, closing server...`);
     schedulerService.stop();
     await app.close();
+    if (config.CPAK_STORAGE === 'sqlite') {
+      await closeSqliteDatabase();
+    } else {
+      await disconnectDB();
+    }
     process.exit(0);
-  });
+  };
 
-  process.on('SIGTERM', async () => {
-    app.log.info('SIGTERM received, closing server...');
-    schedulerService.stop();
-    await app.close();
-    process.exit(0);
-  });
+  // Graceful shutdown
+  process.on('SIGINT', () => { void shutdown('SIGINT'); });
+  process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
 }

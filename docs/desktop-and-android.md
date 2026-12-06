@@ -13,21 +13,21 @@ CPAK
 ├─ Electron shell
 ├─ Electron's embedded Node.js (utilityProcess, runs Fastify)
 ├─ Fastify backend
+├─ SQLite local database
 ├─ Next.js static frontend
-├─ MongoDB Community Server (mongod)
 └─ loopback reverse proxy
 ```
 
 At startup the Electron shell:
 
 1. Creates the data directories.
-2. Starts `mongod` on a free loopback port.
-3. Starts the Fastify backend on a free loopback port.
+2. Starts the Fastify backend through Electron's embedded Node.js on a free loopback port.
+3. Opens the SQLite database at `data/cpak.sqlite`.
 4. Waits for `GET /api/health`.
 5. Starts a loopback proxy on `http://127.0.0.1:18080` that serves the static frontend and routes `/api/*` to Fastify.
 6. Opens the app window at `http://127.0.0.1:18080`.
 
-The desktop build uses a static Next.js export and runs the Fastify backend through Electron's embedded Node.js via `utilityProcess`. A separate Node.js runtime is no longer bundled. Docker deployments continue to use Next.js standalone mode.
+The desktop build uses a static Next.js export, a separate Node.js runtime is no longer bundled, and MongoDB is no longer bundled or started. On Electron/Node 22+ the backend uses the native `node:sqlite` driver; the bundled `sql.js` WebAssembly build is the fallback for older runtimes such as nodejs-mobile. Docker deployments continue to use MongoDB and Next.js standalone mode.
 
 Steam and Microsoft sign-in open in the system browser. The app stays on the setup screen, shows a **Cancel sign-in** button, and polls the local backend for completion. It never navigates the main app window to a third-party login page.
 
@@ -46,12 +46,14 @@ The layout is compatible with the Docker container:
 
 ```text
 data/
-├─ db/
+├─ cpak.sqlite
 ├─ images/
 ├─ backups/
 ├─ logs/
 └─ encryption.key
 ```
+
+Desktop builds before this SQLite release stored data in a bundled MongoDB database under `data/db/`. That database is no longer opened automatically. To keep existing desktop data, use the old build's **Export** action (or a full backup) and import it in the new build before removing `data/db/`.
 
 `encryption.key` is generated automatically. Installed builds protect it with the OS credential store when Electron safeStorage is available. Portable mode (`PORTABLE_EXECUTABLE_DIR` or `CPAK_DATA_DIR`) stores it with `0600` permissions instead, so the data folder can be moved between machines. Set `CPAK_ENCRYPTION_KEY` (or `ENCRYPTION_KEY`) to reuse an existing key when restoring encrypted Docker data. Keep that environment variable set on every launch if you rely on it; otherwise CPAK will generate a different key.
 
@@ -59,7 +61,7 @@ data/
 
 - Only one CPAK instance can run at a time.
 - The public proxy port defaults to `18080`. Override it with `CPAK_PORT`.
-- Internal MongoDB/API/frontend ports are allocated dynamically.
+- The internal API port is allocated dynamically; only the public proxy port is fixed.
 - If `CPAK_PORT` is occupied, startup fails with a clear dialog. Use another port and update the Xbox OAuth redirect URI accordingly.
 - For Xbox OAuth, register the callback as `http://127.0.0.1:18080/api/auth/xbox/callback` (or the port you chose).
 
@@ -82,8 +84,7 @@ npm run dist:linux   # run on Linux
 
 1. Build the backend and stage production-only dependencies.
 2. Build the frontend as a static export and copy `out/`.
-3. Download and verify the pinned MongoDB archive.
-4. Assemble `desktop/runtime/`.
+3. Assemble `desktop/runtime/` with no MongoDB or separate Node.js runtime.
 
 Then electron-builder writes artifacts to `desktop/release/`.
 
@@ -95,7 +96,7 @@ cpak-<version>-portable.exe     single self-extracting executable (slow)
 cpak-<version>-x64.zip          portable folder (recommended)
 ```
 
-> **Use the zip for portable testing.** The single-file `portable.exe` extracts the entire unpacked application (about 485 MB) to `%TEMP%` on every launch. On the test machine this took about **86.5 seconds** to reach the app, while the unpacked/installed app started in about **3.5 seconds**. The zip only needs to be extracted once.
+> **Use the zip for portable testing.** The single-file `portable.exe` extracts the entire unpacked application (about 445 MB) to `%TEMP%` on every launch. On the test machine this took **115.6 seconds** to reach the app, while the unpacked/installed app started in about **1.8 seconds**. The zip only needs to be extracted once.
 
 The Windows builds are **unsigned**. Users will normally see a SmartScreen warning:
 
@@ -240,7 +241,7 @@ Common causes:
 
 - Port 18080 occupied.
 - Missing runtime files after a manual copy.
-- Antivirus removed `mongod.exe`.
+- Antivirus quarantined `CPAK.exe` or removed files from `resources/backend`.
 - Data directory not writable.
 
 ### Android cannot connect
@@ -251,10 +252,14 @@ Common causes:
 - If using Docker, publish the port on `0.0.0.0`, not only `127.0.0.1`.
 - Self-signed HTTPS will not work inside the WebView.
 
-### Existing Docker data
+### Existing Docker or old desktop data
 
-Create a backup in the Docker instance and restore it from the desktop app, or copy the container's `/app/data` into the desktop data directory while the app is stopped.
+MongoDB data directories are not read by the SQLite build. Use the Docker instance's **Export** or full backup, then import that JSON backup in the desktop app. The same applies to a pre-SQLite desktop build: export from the old build before upgrading.
+
+## SQLite and Android
+
+Desktop builds use SQLite through `node:sqlite` on Electron, with `sql.js` as the portable fallback. The same backend can run on nodejs-mobile, which is the intended path for a future all-in-one Android build. The current Android APK remains a remote client and does not contain a local database.
 
 ## MongoDB licensing
 
-Bundled desktop builds include MongoDB Community Server, which is distributed under the SSPL. See `desktop/THIRD-PARTY-NOTICES.md`. If SSPL redistribution is not acceptable for your distribution, use the external MongoDB mode instead.
+Docker/self-hosted CPAK images can include MongoDB Community Server, which is distributed under the SSPL. Desktop builds no longer bundle MongoDB. See `desktop/THIRD-PARTY-NOTICES.md`.

@@ -17,8 +17,6 @@ extraResources:
     to: backend
   - from: runtime/frontend
     to: frontend
-  - from: runtime/mongodb
-    to: mongodb
 
 asar: true
 npmRebuild: false

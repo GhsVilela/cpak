@@ -3,7 +3,7 @@
 The CPAK desktop build bundles the following runtime components:
 
 - **Node.js** — provided by Electron's embedded Node.js runtime; no separate Node.js binary is bundled.
-- **MongoDB Community Server** — distributed under the Server Side Public License (SSPL). The license file shipped with the MongoDB archive is copied into `resources/mongodb/` during packaging.
+- **SQLite** — via Node's built-in `node:sqlite` where available, or the bundled `sql.js` WebAssembly build.
 - **Electron, Chromium and application dependencies** — see their respective licenses in the release archives.
 
-MongoDB is bundled as a local sidecar database for the desktop application. Review the SSPL terms with your legal counsel before distributing public builds. If SSPL redistribution is not acceptable for your distribution model, use the external MongoDB mode instead of the bundled sidecar.
+Portable desktop builds store data locally in `data/cpak.sqlite`. They no longer bundle or launch MongoDB Community Server. Docker deployments may still use MongoDB; review the SSPL terms with your legal counsel before distributing a MongoDB-based server image.

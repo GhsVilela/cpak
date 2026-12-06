@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 // electron-builder intentionally filters root node_modules from extraResources.
-// The Node sidecars need them, so copy them explicitly after the app is packed.
+// The backend needs them, so copy them explicitly after the app is packed.
 module.exports = async function afterPack(context) {
   const resourcesDir = context.electronPlatformName === 'darwin'
     ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
