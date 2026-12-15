@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { InfoIcon } from './icons';
 
 export interface SchedulerSetting {
   scheduler_enabled?: string;
@@ -110,35 +111,37 @@ export default function SchedulerSettings({ values, onChange, onSave }: Schedule
   const dropdownValue = isCustomMode ? 'custom' : cronValue;
 
   return (
-    <div className="bg-gray-900 rounded-lg p-6 space-y-6">
-      <div className="border-b border-gray-800 pb-4">
-        <h2 className="text-xl font-semibold text-white">Automatic Sync Scheduler</h2>
-        <p className="text-sm text-gray-400 mt-1">
+    <section className="panel p-5 sm:p-6">
+      <div className="mb-5 border-b border-white/[0.06] pb-4">
+        <h2 className="section-title text-lg">Automatic Sync Scheduler</h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
           Configure automatic synchronization of all profiles on a schedule.
         </p>
       </div>
 
-      <div className="space-y-6">
+      <div className="space-y-5">
         {/* Enable/Disable Toggle */}
-        <div className="flex items-center justify-between">
-          <div>
-            <label className="text-sm font-medium text-gray-300">Enable Automatic Sync</label>
-            <p className="text-xs text-gray-500 mt-1">
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.055] bg-white/[0.022] px-4 py-3.5">
+          <div className="min-w-0">
+            <label className="text-[13px] font-semibold text-ink">Enable Automatic Sync</label>
+            <p className="mt-1 text-xs leading-relaxed text-ink-subtle">
               When enabled, all profiles will sync automatically according to the schedule below.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onChange('scheduler_enabled', isEnabled ? 'false' : 'true')}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-              isEnabled ? 'bg-blue-600' : 'bg-gray-700'
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+              isEnabled
+                ? 'border-transparent bg-[var(--platform-accent)]'
+                : 'border-white/10 bg-white/[0.08]'
             }`}
             role="switch"
             aria-checked={isEnabled}
           >
             <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                isEnabled ? 'translate-x-6' : 'translate-x-1'
+              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                isEnabled ? 'translate-x-[22px]' : 'translate-x-[3px]'
               }`}
             />
           </button>
@@ -147,14 +150,12 @@ export default function SchedulerSettings({ values, onChange, onSave }: Schedule
         {/* Schedule Selection */}
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Sync Schedule
-            </label>
+            <label className="field-label">Sync Schedule</label>
             <select
               value={dropdownValue}
               onChange={(e) => handleCronChange(e.target.value)}
               disabled={!isEnabled}
-              className="w-full bg-gray-800 border border-gray-700 rounded px-4 py-2 text-white disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-blue-500"
+              className="field"
             >
               {COMMON_SCHEDULES.map(({ label, cron }) => (
                 <option key={cron} value={cron}>
@@ -165,67 +166,51 @@ export default function SchedulerSettings({ values, onChange, onSave }: Schedule
             </select>
           </div>
 
-          {/* Custom Cron Expression */}
           {isCustomMode && (
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
-                Custom Cron Expression
-              </label>
+              <label className="field-label">Custom Cron Expression</label>
               <input
                 type="text"
                 value={customCron}
                 onChange={(e) => handleCustomCronInput(e.target.value)}
                 disabled={!isEnabled}
                 placeholder="0 3 * * *"
-                className="w-full bg-gray-800 border border-gray-700 rounded px-4 py-2 text-white disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-blue-500 font-mono"
+                className="field font-mono"
               />
-              <p className="text-xs text-gray-500 mt-1">
-                Format: minute hour day month weekday (e.g., "0 3 * * *" = Daily at 3:00 AM)
+              <p className="field-hint">
+                Format: minute hour day month weekday (e.g., &quot;0 3 * * *&quot; = Daily at 3:00 AM)
               </p>
             </div>
           )}
 
-          {/* Cron Description */}
           {isEnabled && cronValue && !isCustomMode && (
-            <div className="bg-gray-800 rounded px-4 py-3 border border-gray-700">
-              <div className="flex items-start gap-2">
-                <svg className="w-5 h-5 text-blue-400 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <div>
-                  <p className="text-sm text-gray-300 font-medium">Schedule:</p>
-                  <p className="text-sm text-gray-400 mt-1">{getCronDescription(cronValue)}</p>
-                  <p className="text-xs text-gray-500 mt-1 font-mono">{cronValue}</p>
-                </div>
+            <div className="notice">
+              <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-page-accent" />
+              <div>
+                <p className="text-[13px] font-semibold text-ink">Schedule:</p>
+                <p className="mt-0.5 text-[13px] text-ink-muted">{getCronDescription(cronValue)}</p>
+                <p className="mt-1 font-mono text-[11px] text-ink-subtle">{cronValue}</p>
               </div>
             </div>
           )}
 
           {customCron && isCustomMode && (
-            <div className="bg-gray-800 rounded px-4 py-3 border border-gray-700">
-              <div className="flex items-start gap-2">
-                <svg className="w-5 h-5 text-blue-400 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <div>
-                  <p className="text-sm text-gray-300 font-medium">Custom Schedule:</p>
-                  <p className="text-sm text-gray-400 mt-1">{getCronDescription(customCron)}</p>
-                </div>
+            <div className="notice">
+              <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-page-accent" />
+              <div>
+                <p className="text-[13px] font-semibold text-ink">Custom Schedule:</p>
+                <p className="mt-0.5 text-[13px] text-ink-muted">{getCronDescription(customCron)}</p>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      <div className="border-t border-gray-800 pt-6">
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white font-medium px-6 py-2 rounded transition-colors"
-        >
+      <div className="mt-6 border-t border-white/[0.06] pt-5">
+        <button onClick={handleSave} disabled={saving} className="btn btn-primary">
           {saving ? 'Saving...' : 'Save Scheduler Settings'}
         </button>
       </div>
-    </div>
+    </section>
   );
 }

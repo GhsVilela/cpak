@@ -49,7 +49,7 @@ export default function AchievementRarity({
   if (percent === undefined && !rarityForStyle) return null;
 
   return (
-    <p className={`mt-1 text-xs ${muted ? 'text-gray-600' : 'text-gray-500'}`}>
+    <p className={`mt-1.5 text-[11px] leading-relaxed ${muted ? 'text-white/25' : 'text-ink-subtle'}`}>
       {percent !== undefined && (
         <>
           <span className={percentClass}>

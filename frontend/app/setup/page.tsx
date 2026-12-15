@@ -1,8 +1,15 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, Suspense, type CSSProperties } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import {
+  AlertTriangleIcon,
+  ChevronLeftIcon,
+  EyeIcon,
+  EyeOffIcon,
+  PlatformMark,
+} from '../../components/icons';
 
 type Platform = 'steam' | 'xbox' | 'playstation';
 
@@ -134,312 +141,314 @@ function SetupPageContent() {
     }
   };
 
-  const platforms: { id: Platform; label: string; color: string; icon: string }[] = [
-    { id: 'steam', label: 'Steam', color: 'var(--steam-accent)', icon: '🎮' },
-    { id: 'xbox', label: 'Xbox', color: 'var(--xbox-accent)', icon: '🎯' },
-    { id: 'playstation', label: 'PlayStation', color: '#003791', icon: '🕹️' },
+  const platforms: { id: Platform; label: string; color: string; rgb: string }[] = [
+    { id: 'steam', label: 'Steam', color: 'var(--steam-accent)', rgb: '94 184 255' },
+    { id: 'xbox', label: 'Xbox', color: 'var(--xbox-accent)', rgb: '155 234 58' },
+    { id: 'playstation', label: 'PlayStation', color: 'var(--playstation-accent)', rgb: '91 155 255' },
   ];
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <h1 className="text-3xl font-bold mb-8">Add Account</h1>
+    <div data-platform="neutral" className="mx-auto max-w-2xl pb-4">
+      <button
+        type="button"
+        onClick={() => router.push('/settings')}
+        className="group mb-5 inline-flex items-center gap-1.5 rounded-lg py-1 text-[13px] font-semibold text-ink-muted transition hover:text-ink"
+      >
+        <ChevronLeftIcon className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+        Back to settings
+      </button>
 
-      {/* Platform Cards */}
-      <div className="flex gap-4 mb-8">
-        {platforms.map((platform) => (
-          <button
-            key={platform.id}
-            onClick={() => { setSelectedPlatform(platform.id); setError(''); router.replace(`/setup?platform=${platform.id}`); }}
-            className={`flex-1 py-4 px-3 rounded-lg border-2 text-center font-semibold transition ${
-              selectedPlatform === platform.id
-                ? 'border-current opacity-100'
-                : 'border-gray-700 opacity-60 hover:opacity-80'
-            }`}
-            style={
-              selectedPlatform === platform.id
-                ? { borderColor: platform.color, color: platform.color }
-                : {}
-            }
-            aria-label={platform.label}
-          >
-            <div className="text-2xl mb-1">{platform.icon}</div>
-            <div>{platform.label}</div>
-          </button>
-        ))}
+      <header className="mb-6">
+        <p className="eyebrow mb-1 text-[#b7c4da]">New connection</p>
+        <h1 className="page-title">Add Account</h1>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-muted">
+          Choose a platform and connect your profile. Your data stays local to this cpak instance.
+        </p>
+      </header>
+
+      {/* Platform cards */}
+      <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label="Choose a platform">
+        {platforms.map((platform) => {
+          const selected = selectedPlatform === platform.id;
+          return (
+            <button
+              key={platform.id}
+              type="button"
+              onClick={() => { setSelectedPlatform(platform.id); setError(''); router.replace(`/setup?platform=${platform.id}`); }}
+              className={`group relative flex min-h-[94px] flex-col items-center justify-center gap-2.5 rounded-2xl border px-2 py-3.5 text-center transition-all sm:min-h-[104px] ${
+                selected
+                  ? 'border-page-accent bg-page-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]'
+                  : 'border-white/[0.07] bg-white/[0.025] hover:border-white/[0.14] hover:bg-white/[0.045]'
+              }`}
+              style={{ '--platform-accent': platform.color, '--platform-accent-rgb': platform.rgb } as CSSProperties}
+              aria-label={platform.label}
+              aria-pressed={selected}
+            >
+              <span
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+                  selected
+                    ? 'border-white/10 bg-white/[0.07] text-page-accent'
+                    : 'border-white/[0.06] bg-white/[0.035] text-ink-muted group-hover:text-ink'
+                }`}
+              >
+                <PlatformMark platform={platform.id} className="h-[18px] w-[18px]" />
+              </span>
+              <span className={`text-[13px] font-semibold ${selected ? 'text-ink' : 'text-ink-muted'}`}>
+                {platform.label}
+              </span>
+              {selected && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-5 bottom-0 h-[2px] rounded-t-full"
+                  style={{ backgroundColor: platform.color }}
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Platform-specific content */}
-      <div className="space-y-6">
+      <section data-platform={selectedPlatform} className="panel p-5 sm:p-6">
+        <div className="mb-5 flex items-center gap-3 border-b border-white/[0.06] pb-4">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-page-accent text-page-accent">
+            <PlatformMark platform={selectedPlatform} className="h-[18px] w-[18px]" />
+          </span>
+          <div>
+            <h2 className="section-title text-lg">
+              {selectedPlatform === 'steam' && 'Steam Configuration'}
+              {selectedPlatform === 'xbox' && 'Xbox Sign In'}
+              {selectedPlatform === 'playstation' && 'PlayStation Sign In'}
+            </h2>
+            <p className="mt-0.5 text-xs text-ink-subtle">
+              {selectedPlatform === 'steam' && 'Connect with your Steam Web API credentials'}
+              {selectedPlatform === 'xbox' && 'Authenticate with your Microsoft account'}
+              {selectedPlatform === 'playstation' && 'Connect with a PlayStation NPSSO token'}
+            </p>
+          </div>
+        </div>
 
         {/* Steam Form */}
         {selectedPlatform === 'steam' && (
-          <div>
-            <h2 className="text-xl font-semibold mb-4">Steam Configuration</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">Steam ID</label>
+          <div className="space-y-5">
+            <div>
+              <label htmlFor="steam-id" className="field-label">Steam ID</label>
+              <input
+                id="steam-id"
+                type="text"
+                value={steamId}
+                onChange={(e) => setSteamId(e.target.value)}
+                className="field"
+                placeholder="Enter your Steam ID (64-bit)"
+              />
+              <p className="field-hint">
+                Find your Steam ID at{' '}
+                <a href="https://steamid.io/" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">
+                  steamid.io
+                </a>
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="steam-api-key" className="field-label">Steam API Key</label>
+              <div className="relative">
                 <input
-                  type="text"
-                  value={steamId}
-                  onChange={(e) => setSteamId(e.target.value)}
-                  className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded focus:outline-none focus:border-[var(--steam-accent)]"
-                  placeholder="Enter your Steam ID (64-bit)"
+                  id="steam-api-key"
+                  type={showSteamApiKey ? 'text' : 'password'}
+                  value={steamApiKey}
+                  onChange={(e) => setSteamApiKey(e.target.value)}
+                  className="field !pr-12"
+                  placeholder="Enter your Steam API key"
                 />
-                <p className="text-xs text-gray-400 mt-1">
-                  Find your Steam ID at{' '}
-                  <a
-                    href="https://steamid.io/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--steam-accent)] hover:underline"
-                  >
-                    steamid.io
-                  </a>
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowSteamApiKey(!showSteamApiKey)}
+                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-white/[0.06] hover:text-ink"
+                  aria-label={showSteamApiKey ? 'Hide API Key' : 'Show API Key'}
+                >
+                  {showSteamApiKey ? <EyeOffIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
+                </button>
               </div>
+              <p className="field-hint">
+                Get your API key from{' '}
+                <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">
+                  steamcommunity.com/dev/apikey
+                </a>
+              </p>
+            </div>
 
-              <div>
-                <label className="block text-sm font-medium mb-2">Steam API Key</label>
-                <div className="relative">
-                  <input
-                    type={showSteamApiKey ? "text" : "password"}
-                    value={steamApiKey}
-                    onChange={(e) => setSteamApiKey(e.target.value)}
-                    className="w-full px-3 py-2 pr-10 bg-gray-800 border border-gray-700 rounded focus:outline-none focus:border-[var(--steam-accent)]"
-                    placeholder="Enter your Steam API key"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSteamApiKey(!showSteamApiKey)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200"
-                    aria-label={showSteamApiKey ? "Hide API Key" : "Show API Key"}
-                  >
-                    {showSteamApiKey ? (
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                      </svg>
-                    ) : (
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-                <p className="text-xs text-gray-400 mt-1">
-                  Get your API key from{' '}
-                  <a
-                    href="https://steamcommunity.com/dev/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--steam-accent)] hover:underline"
-                  >
-                    steamcommunity.com/dev/apikey
-                  </a>
+            <div className="notice notice-warning">
+              <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="min-w-0 space-y-2">
+                <h3 className="text-[13px] font-semibold text-ink">Important: Sync Details</h3>
+                <p className="text-xs leading-relaxed">
+                  Your Steam profile must be set to <strong className="text-ink">Public</strong> for achievement syncing to work properly.
                 </p>
-              </div>
-
-              <div className="bg-yellow-900/20 border border-yellow-700/50 rounded p-4">
-                <h3 className="text-sm font-semibold text-yellow-400 mb-2">⚠️ Important: Sync Details</h3>
-                <p className="text-xs text-gray-300 mb-2">
-                  Your Steam profile must be set to <strong>Public</strong> for achievement syncing to work properly.
-                </p>
-                <p className="text-xs text-gray-400 mb-2">
-                  If you experience sync issues or some games don't appear after syncing, verify if your profile is set to
+                <p className="text-xs leading-relaxed text-ink-muted">
+                  If you experience sync issues or some games don&apos;t appear after syncing, verify if your profile is set to
                   Public. Steam may not return free-to-play games when profiles are set to Private or Friends Only.
                 </p>
-                <p className="text-xs text-gray-400 mb-2">
+                <p className="text-xs leading-relaxed text-ink-muted">
                   Go to{' '}
-                  <a
-                    href="https://steamcommunity.com/my/edit/settings"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--steam-accent)] hover:underline"
-                  >
+                  <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">
                     Privacy Settings
                   </a>{' '}
-                  and set both <strong>"My profile"</strong> and <strong>"Game details"</strong> to Public.
+                  and set both <strong className="text-ink">&quot;My profile&quot;</strong> and{' '}
+                  <strong className="text-ink">&quot;Game details&quot;</strong> to Public.
                 </p>
-                <p className="text-xs text-gray-400">
-                  Some unlocked achievements may not be synced due to <strong>revoked licenses</strong> from a <strong>refunded</strong> game, a
-                  <strong> limited-time free-to-play</strong> campaign, or no longer being part of a <strong>family sharing</strong> group.
+                <p className="text-xs leading-relaxed text-ink-muted">
+                  Some unlocked achievements may not be synced due to <strong className="text-ink">revoked licenses</strong> from a{' '}
+                  <strong className="text-ink">refunded</strong> game, a{' '}
+                  <strong className="text-ink">limited-time free-to-play</strong> campaign, or no longer being part of a{' '}
+                  <strong className="text-ink">family sharing</strong> group.
                 </p>
               </div>
-
-              {error && (
-                <div className="bg-red-900/20 border border-red-500 text-red-400 px-4 py-2 rounded">
-                  {error}
-                </div>
-              )}
-
-              <button
-                onClick={handleSteamSetup}
-                disabled={loading}
-                className="w-full bg-[var(--steam-accent)] hover:bg-[var(--steam-accent)]/80 text-gray-900 font-semibold px-6 py-3 rounded disabled:opacity-50 disabled:cursor-not-allowed transition"
-              >
-                {loading ? 'Setting up...' : 'Setup Steam Profile'}
-              </button>
             </div>
+
+            {error && <div role="alert" className="notice notice-danger">{error}</div>}
+
+            <button onClick={handleSteamSetup} disabled={loading} className="btn btn-primary btn-lg w-full">
+              {loading ? 'Setting up...' : 'Setup Steam Profile'}
+            </button>
           </div>
         )}
 
         {/* Xbox Form */}
         {selectedPlatform === 'xbox' && (
-          <div>
-            <h2 className="text-xl font-semibold mb-4 text-[var(--xbox-accent)]">Xbox Sign In</h2>
-            <div className="space-y-4">
-              <p className="text-gray-300">
-                Sign in with your Microsoft account to connect your Xbox profile. Your Xbox achievement history
-                will be synced automatically.
-              </p>
+          <div className="space-y-5">
+            <p className="text-[13px] leading-relaxed text-ink-muted">
+              Sign in with your Microsoft account to connect your Xbox profile. Your Xbox achievement history
+              will be synced automatically.
+            </p>
 
-              <div className="bg-gray-800 border border-gray-700 rounded p-4 text-sm text-gray-400 space-y-2">
+            <div className="notice">
+              <div className="min-w-0 space-y-2">
                 <p>
-                  <strong className="text-gray-200">Before you connect:</strong> Xbox integration requires an
-                  Azure AD application.
+                  <strong className="text-ink">Before you connect:</strong> Xbox integration requires an Azure AD application.
                 </p>
                 <p>
-                  Make sure you have configured your <strong>Client ID</strong>, <strong>Client Secret</strong>,
-                  and <strong>Redirect URI</strong> in{' '}
-                  <a href="/settings" className="text-[var(--xbox-accent)] hover:underline">
+                  Make sure you have configured your <strong className="text-ink">Client ID</strong>,{' '}
+                  <strong className="text-ink">Client Secret</strong>, and <strong className="text-ink">Redirect URI</strong> in{' '}
+                  <a href="/settings" className="font-medium text-page-accent hover:underline">
                     Settings → Xbox OAuth Settings
                   </a>
                   .
                 </p>
               </div>
+            </div>
 
-              {/* First sync performance notice */}
-              <div className="bg-yellow-900/20 border border-yellow-700/50 rounded p-4">
-                <h3 className="text-sm font-semibold text-yellow-400 mb-2">⚠️ Important: First Sync Duration</h3>
-                <p className="text-xs text-gray-300 mb-2">
-                  Achievement icons for <strong>modern Xbox titles</strong> (Xbox One and later) are served as
+            <div className="notice notice-warning">
+              <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Important: First Sync Duration</h3>
+                <p className="mb-2 text-xs leading-relaxed">
+                  Achievement icons for <strong className="text-ink">modern Xbox titles</strong> (Xbox One and later) are served as
                   high-resolution images (1080p or higher, typically 5–10 MB each). During the{' '}
-                  <strong>first sync</strong>, cpak downloads every icon and automatically crops and resizes it
-                  for local storage, this can take a while depending on your internet connection and how many
-                  games you have.
+                  <strong className="text-ink">first sync</strong>, cpak downloads every icon and automatically crops and resizes it
+                  for local storage, this can take a while depending on your internet connection and how many games you have.
                 </p>
-                <p className="text-xs text-gray-400">
-                  Subsequent syncs skip any icons that are already stored locally, so only new achievements
-                  will be downloaded.
+                <p className="text-xs leading-relaxed text-ink-muted">
+                  Subsequent syncs skip any icons that are already stored locally, so only new achievements will be downloaded.
                 </p>
               </div>
-
-              {error && (
-                <div className="bg-red-900/20 border border-red-500 text-red-400 px-4 py-2 rounded">
-                  {error}
-                </div>
-              )}
-
-              {xboxConfigured === false && (
-                <div className="bg-yellow-900/20 border border-yellow-600/40 rounded px-4 py-3 text-yellow-300 text-sm">
-                  Xbox OAuth is not configured. Please go to{' '}
-                  <a href="/settings" className="underline hover:text-yellow-100">Settings → Xbox OAuth Settings</a>{' '}
-                  and enter your <strong>Client ID</strong>, <strong>Client Secret</strong>, and <strong>Redirect URI</strong> before signing in.
-                </div>
-              )}
-
-              <button
-                onClick={handleXboxSignIn}
-                disabled={loading || xboxConfigured !== true}
-                title={xboxConfigured !== true ? 'Configure Xbox OAuth settings first' : undefined}
-                className="w-full bg-[var(--xbox-accent)] hover:opacity-90 text-white font-semibold px-6 py-3 rounded disabled:opacity-50 disabled:cursor-not-allowed transition flex items-center justify-center gap-2"
-              >
-                {loading ? (
-                  'Redirecting...'
-                ) : (
-                  <>
-                    <span>Sign in with Xbox</span>
-                  </>
-                )}
-              </button>
             </div>
+
+            {error && <div role="alert" className="notice notice-danger">{error}</div>}
+
+            {xboxConfigured === false && (
+              <div className="notice notice-warning">
+                <div className="min-w-0">
+                  Xbox OAuth is not configured. Please go to{' '}
+                  <a href="/settings" className="font-medium underline">Settings → Xbox OAuth Settings</a>{' '}
+                  and enter your <strong className="text-ink">Client ID</strong>, <strong className="text-ink">Client Secret</strong>, and{' '}
+                  <strong className="text-ink">Redirect URI</strong> before signing in.
+                </div>
+              </div>
+            )}
+
+            <button
+              onClick={handleXboxSignIn}
+              disabled={loading || xboxConfigured !== true}
+              title={xboxConfigured !== true ? 'Configure Xbox OAuth settings first' : undefined}
+              className="btn btn-primary btn-lg w-full"
+            >
+              {loading ? 'Redirecting...' : 'Sign in with Xbox'}
+            </button>
           </div>
         )}
 
         {/* PlayStation Form */}
         {selectedPlatform === 'playstation' && (
-          <div>
-            <h2 className="text-xl font-semibold mb-4 text-[var(--playstation-accent)]">PlayStation Sign In</h2>
-            <div className="space-y-4">
-              <p className="text-gray-300">
-                Connect your PlayStation Network account using an NPSSO token. Your trophy history will be
-                synced automatically.
-              </p>
+          <div className="space-y-5">
+            <p className="text-[13px] leading-relaxed text-ink-muted">
+              Connect your PlayStation Network account using an NPSSO token. Your trophy history will be synced automatically.
+            </p>
 
-              <div>
-                <label className="block text-sm font-medium mb-2">NPSSO Token</label>
-                <div className="relative">
-                  <input
-                    type={showNpssoToken ? "text" : "password"}
-                    value={npssoToken}
-                    onChange={(e) => setNpssoToken(e.target.value)}
-                    className="w-full px-3 py-2 pr-10 bg-gray-800 border border-gray-700 rounded focus:outline-none focus:border-[var(--playstation-accent)] font-mono text-sm"
-                    placeholder="Paste your NPSSO token here"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNpssoToken(!showNpssoToken)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200"
-                    aria-label={showNpssoToken ? "Hide NPSSO Token" : "Show NPSSO Token"}
-                  >
-                    {showNpssoToken ? (
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                      </svg>
-                    ) : (
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
+            <div>
+              <label htmlFor="npsso-token" className="field-label">NPSSO Token</label>
+              <div className="relative">
+                <input
+                  id="npsso-token"
+                  type={showNpssoToken ? 'text' : 'password'}
+                  value={npssoToken}
+                  onChange={(e) => setNpssoToken(e.target.value)}
+                  className="field !pr-12 font-mono text-[13px]"
+                  placeholder="Paste your NPSSO token here"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNpssoToken(!showNpssoToken)}
+                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-white/[0.06] hover:text-ink"
+                  aria-label={showNpssoToken ? 'Hide NPSSO Token' : 'Show NPSSO Token'}
+                >
+                  {showNpssoToken ? <EyeOffIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
+                </button>
               </div>
+            </div>
 
-              <div className="bg-gray-800 border border-gray-700 rounded p-4 text-sm text-gray-400 space-y-2">
-                <p className="font-semibold text-gray-200">How to get your NPSSO token:</p>
-                <ol className="list-decimal list-inside space-y-1">
-                  <li>Sign in to <a href="https://store.playstation.com" target="_blank" rel="noopener noreferrer" className="text-[var(--playstation-accent)] hover:underline">store.playstation.com</a></li>
-                  <li>Visit <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener noreferrer" className="text-[var(--playstation-accent)] hover:underline">ca.account.sony.com/api/v1/ssocookie</a></li>
-                  <li>Copy the <code className="bg-gray-700 px-1 rounded">npsso</code> value from the JSON response</li>
+            <div className="notice">
+              <div className="min-w-0 space-y-2">
+                <p className="font-semibold text-ink">How to get your NPSSO token:</p>
+                <ol className="list-inside list-decimal space-y-1.5">
+                  <li>Sign in to <a href="https://store.playstation.com" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">store.playstation.com</a></li>
+                  <li>Visit <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">ca.account.sony.com/api/v1/ssocookie</a></li>
+                  <li>Copy the <code className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-ink">npsso</code> value from the JSON response</li>
                 </ol>
-                <p className="text-xs text-gray-500 pt-1">
+                <p className="pt-1 text-[11px] leading-relaxed text-ink-subtle">
                   The NPSSO token expires in ~24 hours but will be exchanged for a longer-lived OAuth token (~60 days) during setup.
                 </p>
               </div>
+            </div>
 
-              <div className="bg-yellow-900/20 border border-yellow-700/50 rounded p-4">
-                <h3 className="text-sm font-semibold text-yellow-400 mb-2">⚠️ Privacy Settings</h3>
-                <p className="text-xs text-gray-300">
-                  Your PSN trophies must be set to <strong>Public</strong> or <strong>Friends</strong> visibility.
-                  Go to <strong>PlayStation App → Profile → Privacy Settings → Trophies</strong> to check.
+            <div className="notice notice-warning">
+              <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Privacy Settings</h3>
+                <p className="text-xs leading-relaxed">
+                  Your PSN trophies must be set to <strong className="text-ink">Public</strong> or <strong className="text-ink">Friends</strong> visibility.
+                  Go to <strong className="text-ink">PlayStation App → Profile → Privacy Settings → Trophies</strong> to check.
                 </p>
               </div>
-
-              {error && (
-                <div className="bg-red-900/20 border border-red-500 text-red-400 px-4 py-2 rounded">
-                  {error}
-                </div>
-              )}
-
-              <button
-                onClick={handlePlayStationSetup}
-                disabled={loading || !npssoToken.trim()}
-                className="w-full bg-[var(--playstation-accent)] hover:opacity-90 text-white font-semibold px-6 py-3 rounded disabled:opacity-50 disabled:cursor-not-allowed transition"
-              >
-                {loading ? 'Connecting...' : 'Connect PlayStation Account'}
-              </button>
             </div>
+
+            {error && <div role="alert" className="notice notice-danger">{error}</div>}
+
+            <button
+              onClick={handlePlayStationSetup}
+              disabled={loading || !npssoToken.trim()}
+              className="btn btn-primary btn-lg w-full"
+            >
+              {loading ? 'Connecting...' : 'Connect PlayStation Account'}
+            </button>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
 
 export default function SetupPage() {
   return (
-    <Suspense fallback={<div className="animate-pulse text-gray-500">Loading...</div>}>
+    <Suspense fallback={<div className="mx-auto max-w-2xl"><div className="h-8 w-40 animate-pulse rounded-lg bg-white/[0.05]" /><div className="mt-5 h-24 animate-pulse rounded-2xl bg-white/[0.04]" /><div className="mt-5 h-80 animate-pulse rounded-2xl bg-white/[0.03]" /></div>}>
       <SetupPageContent />
     </Suspense>
   );

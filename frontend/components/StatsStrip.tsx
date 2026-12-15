@@ -26,11 +26,11 @@ export function StatTile({
   return (
     <div
       title={title}
-      className={`flex flex-col justify-center gap-0.5 bg-gray-800/60 rounded-lg px-3 py-2 md:flex-row md:items-center md:gap-1.5 xl:gap-0 xl:bg-transparent xl:rounded-none xl:px-5 xl:py-0 ${
+      className={`flex min-w-[142px] shrink-0 flex-col justify-between gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-3 md:min-w-0 md:flex-1 ${
         spanFull ? 'col-span-2' : ''
       }`}
     >
-      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-gray-400 md:text-sm">
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-[10px] font-semibold uppercase leading-tight tracking-[0.07em] text-ink-subtle">
         {icon ? (
           <span className="inline-flex shrink-0 items-center justify-center">{icon}</span>
         ) : dotColor ? (
@@ -38,12 +38,11 @@ export function StatTile({
             ●
           </span>
         ) : null}
-        <span className="truncate">{label}</span>
-        <span className="hidden md:inline">:</span>
+        <span className="leading-tight">{label}</span>
       </span>
       {value !== undefined && (
         <span
-          className={`text-sm md:ml-0 xl:ml-1 ${bold ? 'font-bold' : ''} ${valueClassName}`}
+          className={`tabular tracking-[-0.02em] ${bold ? 'text-[1.35rem] font-[680] leading-none' : 'text-sm font-medium leading-tight text-ink-muted'} ${valueClassName}`}
         >
           {value}
         </span>
@@ -61,7 +60,7 @@ export function StatsStrip({
 }) {
   return (
     <div
-      className={`grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-stretch md:gap-2 xl:flex-nowrap xl:items-center xl:gap-0 xl:divide-x xl:divide-gray-600 ${className}`}
+      className={`no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 md:mx-0 md:grid md:grid-cols-[repeat(auto-fit,minmax(140px,1fr))] md:gap-2.5 md:overflow-visible md:px-0 md:pb-0 ${className}`}
     >
       {children}
     </div>

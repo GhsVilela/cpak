@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiClient } from '../services/apiClient';
+import { StarIcon } from './icons';
 
 interface Profile {
   _id: string;
@@ -69,7 +70,6 @@ export default function ProfileSelector({
   const setAsDefault = async (profileId: string) => {
     try {
       await apiClient.patch(`/profiles/${profileId}/default`, {});
-      // Update local state
       setProfiles((prev) =>
         prev.map((p) => ({ ...p, isDefault: p._id === profileId }))
       );
@@ -79,7 +79,12 @@ export default function ProfileSelector({
   };
 
   if (loading) {
-    return <div className="text-gray-400 text-sm">Loading profiles...</div>;
+    return (
+      <div className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 text-xs text-ink-subtle">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-subtle" />
+        Loading profiles...
+      </div>
+    );
   }
 
   if (error) {
@@ -91,11 +96,19 @@ export default function ProfileSelector({
   }
 
   if (profiles.length === 1) {
-    // Show profile name but no dropdown when only one profile
     return (
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-gray-400">Profile:</span>
-        <span className="text-sm text-gray-200 font-medium">{profiles[0].displayName}</span>
+      <div className="inline-flex min-w-0 items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.025] py-1.5 pl-1.5 pr-3">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-page-accent text-xs font-bold text-page-accent">
+          {(profiles[0].displayName || '?').charAt(0).toUpperCase()}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">
+            Profile
+          </span>
+          <span className="block max-w-[150px] truncate text-[13px] font-semibold leading-tight text-ink">
+            {profiles[0].displayName || profiles[0].profileId || 'Profile'}
+          </span>
+        </span>
       </div>
     );
   }
@@ -104,15 +117,15 @@ export default function ProfileSelector({
   const isSelectedDefault = selectedProfile?.isDefault;
 
   return (
-    <div className="flex items-center gap-2">
-      <label htmlFor="profile-select" className="text-sm text-gray-400">
+    <div className="flex min-w-0 items-center gap-1.5">
+      <label htmlFor="profile-select" className="sr-only">
         Profile:
       </label>
       <select
         id="profile-select"
         value={selectedProfileId || ''}
         onChange={(e) => onSelectProfile(e.target.value)}
-        className="px-3 py-1 bg-gray-800 border border-gray-700 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        className="field !min-h-10 !w-auto max-w-[190px] !rounded-xl !py-2 !pl-3 !pr-8 text-[13px] font-semibold"
       >
         {profiles.map((profile) => (
           <option key={profile._id} value={profile._id}>
@@ -123,14 +136,21 @@ export default function ProfileSelector({
       {selectedProfileId && !isSelectedDefault && (
         <button
           onClick={() => setAsDefault(selectedProfileId)}
-          className="w-5 text-center text-gray-500 hover:text-yellow-400 transition"
+          className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-white/[0.06] hover:text-amber-300"
           title="Set as default profile"
+          aria-label="Set as default profile"
         >
-          ☆
+          <StarIcon className="h-[18px] w-[18px]" />
         </button>
       )}
       {selectedProfileId && isSelectedDefault && (
-        <span className="w-5 text-center text-yellow-400" title="Default profile">★</span>
+        <span
+          className="flex h-10 w-10 items-center justify-center text-amber-300"
+          title="Default profile"
+          aria-label="Default profile"
+        >
+          <StarIcon filled className="h-[18px] w-[18px]" />
+        </span>
       )}
     </div>
   );
