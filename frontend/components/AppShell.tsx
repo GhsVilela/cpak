@@ -51,6 +51,17 @@ function isSettingsActive(pathname: string | null) {
   );
 }
 
+function getMobileLabel(pathname: string | null) {
+  if (!pathname) return 'cpak';
+  const platform = getPlatform(pathname);
+  if (platform) return `${platform} library`;
+  if (pathname.startsWith('/settings/edit')) return 'Edit profile';
+  if (pathname.startsWith('/settings')) return 'Settings';
+  if (pathname.startsWith('/setup')) return 'Add account';
+  if (pathname.startsWith('/xbox-guide')) return 'Xbox setup';
+  return 'cpak';
+}
+
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const platform = getPlatform(pathname);
@@ -151,15 +162,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-40 border-b border-white/[0.055] bg-[#080a0f]/95 pt-safe backdrop-blur-xl lg:hidden">
         <div className="flex h-14 items-center justify-between px-4 sm:px-6">
           <Logo compact />
-          {platform ? (
-            <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-ink-subtle">
-              {platform} library
-            </span>
-          ) : (
-            <span className="whitespace-nowrap text-right text-[7px] font-bold uppercase leading-none tracking-[0.06em] text-ink-subtle">
-              Cross Platform Achievement Keeper
-            </span>
-          )}
+          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-ink-subtle">
+            {getMobileLabel(pathname)}
+          </span>
         </div>
       </header>
 

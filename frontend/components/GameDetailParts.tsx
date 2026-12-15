@@ -83,44 +83,32 @@ export function GameDetailHero({
   stats: { label: string; value: ReactNode; warning?: boolean; title?: string }[];
 }) {
   const coverImage = capsuleImagePath || iconImagePath;
+  const hasHeroImage = Boolean(heroImagePath);
 
   return (
     <section className="relative mb-6 overflow-hidden rounded-[22px] border border-white/[0.07] bg-panel shadow-panel">
-      {/* Cinematic banner */}
-      <div className="relative h-36 overflow-hidden sm:h-48">
-        {heroImagePath ? (
+      {/* Cinematic banner — only rendered when the game has artwork */}
+      {hasHeroImage && (
+        <div className="relative h-36 overflow-hidden sm:h-48">
           <img
             src={`/api/icons/${heroImagePath}`}
             alt=""
             aria-hidden="true"
             className="h-full w-full object-cover"
           />
-        ) : (
           <div
             aria-hidden="true"
-            className="surface-grid h-full w-full"
-            style={{
-              background:
-                'linear-gradient(120deg, rgb(var(--platform-accent-rgb) / 0.24), #11151e 58%, #0b0e14)',
-            }}
-          >
-            <span className="absolute -right-2 top-1/2 -translate-y-1/2 text-[9rem] font-[750] leading-none tracking-tighter text-white/[0.045] sm:text-[12rem]">
-              {title.charAt(0).toUpperCase()}
-            </span>
-          </div>
-        )}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-panel via-panel/25 to-transparent"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-panel/55 via-transparent to-transparent"
-        />
-      </div>
+            className="absolute inset-0 bg-gradient-to-t from-panel via-panel/25 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-panel/55 via-transparent to-transparent"
+          />
+        </div>
+      )}
 
-      <div className="relative px-4 pb-5 sm:px-6 sm:pb-6">
-        <div className="-mt-10 flex items-end gap-3 sm:-mt-14 sm:gap-4">
+      <div className={`relative px-4 pb-5 sm:px-6 sm:pb-6 ${hasHeroImage ? '' : 'pt-5 sm:pt-6'}`}>
+        <div className={`flex items-end gap-3 sm:gap-4 ${hasHeroImage ? '-mt-10 sm:-mt-14' : ''}`}>
           {/* Cover */}
           <div className="relative h-[104px] w-[76px] shrink-0 overflow-hidden rounded-[14px] border border-white/15 bg-[#11151e] shadow-lift sm:h-[132px] sm:w-[96px] sm:rounded-2xl">
             {coverImage ? (
@@ -215,10 +203,10 @@ export function DetailRow({
 }) {
   return (
     <div
-      className={`flex items-start gap-3 rounded-2xl border p-3 transition-colors sm:gap-4 sm:p-4 ${
+      className={`flex items-start gap-3 rounded-2xl border p-3 sm:gap-4 sm:p-4 ${
         locked
           ? 'border-white/[0.045] bg-white/[0.018]'
-          : 'border-white/[0.07] bg-white/[0.03] hover:border-white/[0.11] hover:bg-white/[0.045]'
+          : 'border-white/[0.07] bg-white/[0.03]'
       }`}
     >
       <div

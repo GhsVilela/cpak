@@ -37,7 +37,7 @@ export default function Logo({ compact = false }: { compact?: boolean }) {
         </span>
       </span>
       {!compact && (
-        <span className="mt-1.5 whitespace-nowrap pl-[46px] text-[7px] font-semibold uppercase leading-none tracking-[0.06em] text-ink-subtle">
+        <span className="mt-1.5 whitespace-nowrap text-[8px] font-semibold uppercase leading-none tracking-[0.12em] text-ink-subtle">
           Cross Platform Achievement Keeper
         </span>
       )}

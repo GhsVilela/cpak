@@ -54,6 +54,22 @@ describe('AppShell', () => {
     expect(screen.getAllByRole('link', { name: 'Xbox' })[0]).not.toHaveAttribute('aria-current');
   });
 
+  it('shows the active page name in the mobile top bar', () => {
+    const cases: [string, string][] = [
+      ['/settings', 'Settings'],
+      ['/settings/edit/p1', 'Edit profile'],
+      ['/setup', 'Add account'],
+      ['/xbox-guide', 'Xbox setup'],
+      ['/steam', 'steam library'],
+    ];
+    for (const [path, label] of cases) {
+      usePathnameMock.mockReturnValue(path);
+      const { container, unmount } = render(<AppShell>content</AppShell>);
+      expect(container.querySelector('header')).toHaveTextContent(label);
+      unmount();
+    }
+  });
+
   it('keeps Settings active for setup and guide routes', () => {
     usePathnameMock.mockReturnValue('/setup');
     render(<AppShell>content</AppShell>);
