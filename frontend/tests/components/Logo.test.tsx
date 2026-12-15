@@ -12,6 +12,15 @@ describe('Logo', () => {
   it('renders the application name', () => {
     render(<Logo />);
     expect(screen.getByText('cpak')).toBeInTheDocument();
+    expect(screen.getByText(/Cross Platform/i)).toBeInTheDocument();
+    expect(screen.getByText(/Achievement Keeper/i)).toBeInTheDocument();
+  });
+
+  it('renders the new icon asset next to the wordmark', () => {
+    const { container } = render(<Logo />);
+    const icon = container.querySelector('img');
+    expect(icon).toHaveAttribute('src', '/favicon.svg');
+    expect(icon?.closest('[aria-hidden="true"]')).toBeTruthy();
   });
 
   it('renders a link back to the home page', () => {

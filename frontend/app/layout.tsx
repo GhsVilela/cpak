@@ -11,6 +11,7 @@ const onest = localFont({
 });
 
 export const metadata: Metadata = {
+  applicationName: "Cross Platform Achievement Keeper",
   title: "cpak - Cross Platform Achievement Keeper",
   description: "Self-hosted trophy hunter for Steam, Xbox, PlayStation",
   icons: {

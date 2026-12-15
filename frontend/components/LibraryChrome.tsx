@@ -6,22 +6,28 @@ import { ChevronLeftIcon, ChevronRightIcon, PlatformMark, XIcon } from './icons'
 type Platform = 'steam' | 'xbox' | 'playstation';
 
 const platformMeta: Record<Platform, { eyebrow: string; addLabel: string }> = {
-  steam: { eyebrow: 'Steam collection', addLabel: 'Add Steam Profile' },
-  xbox: { eyebrow: 'Xbox achievements', addLabel: 'Add Xbox Profile' },
-  playstation: { eyebrow: 'PlayStation trophies', addLabel: 'Add PlayStation Profile' },
+  steam: { eyebrow: 'Steam', addLabel: 'Add Steam Profile' },
+  xbox: { eyebrow: 'Xbox', addLabel: 'Add Xbox Profile' },
+  playstation: { eyebrow: 'PlayStation', addLabel: 'Add PlayStation Profile' },
 };
 
 export function LibraryHeader({
   platform,
   title,
+  eyebrow,
   actions,
   children,
 }: {
   platform: Platform;
   title: string;
+  /** Platform profile ID for the selected account; falls back to the platform name. */
+  eyebrow?: string;
   actions?: ReactNode;
   children?: ReactNode;
 }) {
+  const profileEyebrow = eyebrow?.trim();
+  const eyebrowText = profileEyebrow || platformMeta[platform].eyebrow;
+
   return (
     <header className="mb-5">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
@@ -30,7 +36,12 @@ export function LibraryHeader({
             <PlatformMark platform={platform} className="h-[22px] w-[22px] sm:h-6 sm:w-6" />
           </span>
           <div className="min-w-0">
-            <p className="eyebrow mb-1">{platformMeta[platform].eyebrow}</p>
+            <p
+              className={`eyebrow mb-1 truncate ${profileEyebrow ? 'normal-case tracking-[0.08em]' : ''}`}
+              title={eyebrowText}
+            >
+              {eyebrowText}
+            </p>
             <h1 className="page-title truncate">{title}</h1>
           </div>
         </div>

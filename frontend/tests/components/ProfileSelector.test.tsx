@@ -107,6 +107,50 @@ describe('ProfileSelector', () => {
     });
   });
 
+  it('reports the selected profile platform ID to the parent', async () => {
+    server.use(
+      http.get('http://localhost/api/profiles', () =>
+        HttpResponse.json([
+          { _id: 'p1', platform: 'steam', profileId: '76561198000000001', displayName: 'First', isDefault: true },
+          { _id: 'p2', platform: 'steam', profileId: '76561198000000002', displayName: 'Second' },
+        ]),
+      ),
+    );
+    const onSelectedProfileChange = vi.fn();
+    const { rerender } = render(
+      <ProfileSelector
+        platform="steam"
+        selectedProfileId="p1"
+        onSelectProfile={vi.fn()}
+        onSelectedProfileChange={onSelectedProfileChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onSelectedProfileChange).toHaveBeenCalledWith({
+        _id: 'p1',
+        profileId: '76561198000000001',
+        displayName: 'First',
+      });
+    });
+
+    rerender(
+      <ProfileSelector
+        platform="steam"
+        selectedProfileId="p2"
+        onSelectProfile={vi.fn()}
+        onSelectedProfileChange={onSelectedProfileChange}
+      />,
+    );
+    await waitFor(() => {
+      expect(onSelectedProfileChange).toHaveBeenCalledWith({
+        _id: 'p2',
+        profileId: '76561198000000002',
+        displayName: 'Second',
+      });
+    });
+  });
+
   it('calls onProfilesLoaded with the profile count after loading', async () => {
     const onProfilesLoaded = vi.fn();
     render(

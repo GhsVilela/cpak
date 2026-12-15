@@ -1075,7 +1075,7 @@ export default function SettingsPage() {
             />
             <p className="field-hint">
               Must match the redirect URI registered in your Azure app.
-              For local use: <code className="bg-white/[0.035] px-1 rounded">http://localhost:8000/api/auth/xbox/callback</code>
+              For local use: <code className="break-all rounded bg-white/[0.035] px-1 py-0.5 [overflow-wrap:anywhere]">http://localhost:8000/api/auth/xbox/callback</code>
             </p>
           </div>
 

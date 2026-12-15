@@ -101,6 +101,10 @@ describe('Steam page — app/steam/page.tsx', () => {
       expect(screen.getByText('Counter-Strike 2')).toBeInTheDocument();
       expect(screen.getByText('Team Fortress 2')).toBeInTheDocument();
     });
+    await waitFor(() => {
+      expect(screen.getByText('steam-123')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Steam collection')).not.toBeInTheDocument();
   });
 
   it('shows completed games, completed groups, average completion and rare achievements', async () => {

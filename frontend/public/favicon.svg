@@ -1,5 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <text x="32" y="34" text-anchor="middle" dominant-baseline="central" font-family="'Courier New',Courier,monospace" font-weight="900" font-size="18" letter-spacing="0.5">
-    <tspan fill="#666">[</tspan><tspan fill="#66c0f4">c</tspan><tspan fill="#7fba00">p</tspan><tspan fill="#0070cc">ak</tspan><tspan fill="#666">]</tspan>
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="cpak">
+  <defs>
+    <linearGradient id="cpak-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#26334B"/>
+      <stop offset="0.55" stop-color="#151B28"/>
+      <stop offset="1" stop-color="#0E121A"/>
+    </linearGradient>
+    <radialGradient id="cpak-light" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(22 11) rotate(52) scale(48 36)">
+      <stop stop-color="#FFFFFF" stop-opacity="0.17"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cpak-cup" x1="21" y1="14" x2="42" y2="38" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D6DEEB"/>
+    </linearGradient>
+    <linearGradient id="cpak-ribbon" x1="19" y1="49" x2="45" y2="49" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5EB8FF"/>
+      <stop offset="0.34" stop-color="#5EB8FF"/>
+      <stop offset="0.5" stop-color="#9BEA3A"/>
+      <stop offset="0.66" stop-color="#5B9BFF"/>
+      <stop offset="1" stop-color="#5B9BFF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded tile -->
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#cpak-bg)"/>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#cpak-light)"/>
+  <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="15.25" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <!-- Handles -->
+  <path d="M18 18.5H13.4C11.2 18.5 9.8 20.3 10.3 22.4C11.3 27.2 14 30.7 18.8 32.1" stroke="#DCE4F2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M46 18.5H50.6C52.8 18.5 54.2 20.3 53.7 22.4C52.7 27.2 50 30.7 45.2 32.1" stroke="#DCE4F2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trophy cup -->
+  <path d="M18 14.5H46V25.2C46 32.5 40.2 38 32 38C23.8 38 18 32.5 18 25.2V14.5Z" fill="url(#cpak-cup)"/>
+  <rect x="16.5" y="12.5" width="31" height="4.5" rx="2.25" fill="#FFFFFF"/>
+
+  <!-- Stem -->
+  <rect x="28.6" y="37" width="6.8" height="7.2" rx="1.4" fill="#E8EDF5"/>
+
+  <!-- Three-platform achievement plinth -->
+  <rect x="25.5" y="43" width="13" height="3.4" rx="1.7" fill="#C9D3E3"/>
+  <rect x="19" y="46.6" width="26" height="5" rx="2.5" fill="url(#cpak-ribbon)"/>
 </svg>

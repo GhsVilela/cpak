@@ -148,7 +148,7 @@ function SetupPageContent() {
   ];
 
   return (
-    <div data-platform="neutral" className="mx-auto max-w-2xl pb-4">
+    <div data-platform="neutral" className="mx-auto max-w-5xl pb-4">
       <button
         type="button"
         onClick={() => router.push('/settings')}
@@ -448,7 +448,7 @@ function SetupPageContent() {
 
 export default function SetupPage() {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-2xl"><div className="h-8 w-40 animate-pulse rounded-lg bg-white/[0.05]" /><div className="mt-5 h-24 animate-pulse rounded-2xl bg-white/[0.04]" /><div className="mt-5 h-80 animate-pulse rounded-2xl bg-white/[0.03]" /></div>}>
+    <Suspense fallback={<div className="mx-auto max-w-5xl"><div className="h-8 w-40 animate-pulse rounded-lg bg-white/[0.05]" /><div className="mt-5 h-24 animate-pulse rounded-2xl bg-white/[0.04]" /><div className="mt-5 h-80 animate-pulse rounded-2xl bg-white/[0.03]" /></div>}>
       <SetupPageContent />
     </Suspense>
   );

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronLeftIcon, XboxMark } from '../../components/icons';
+import { AlertTriangleIcon, ChevronLeftIcon, XboxMark } from '../../components/icons';
 
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   return (
@@ -23,14 +23,17 @@ function Step({ number, title, children }: { number: number; title: string; chil
 function Note({ children }: { children: React.ReactNode }) {
   return (
     <div className="notice notice-warning">
-      {children}
+      <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="min-w-0 flex-1 space-y-2.5 break-words [overflow-wrap:anywhere]">
+        {children}
+      </div>
     </div>
   );
 }
 
 function Code({ children }: { children: React.ReactNode }) {
   return (
-    <code className="rounded-md border border-white/[0.07] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-ink">
+    <code className="min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-md border border-white/[0.07] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-ink">
       {children}
     </code>
   );
@@ -38,7 +41,7 @@ function Code({ children }: { children: React.ReactNode }) {
 
 function CodeBlock({ children }: { children: React.ReactNode }) {
   return (
-    <pre className="overflow-x-auto whitespace-pre rounded-xl border border-white/[0.07] bg-black/25 p-4 font-mono text-[11px] leading-relaxed text-ink">
+    <pre className="max-w-full overflow-x-auto whitespace-pre rounded-xl border border-white/[0.07] bg-black/25 p-4 font-mono text-[11px] leading-relaxed text-ink">
       {children}
     </pre>
   );
@@ -68,7 +71,7 @@ export default function XboxGuidePage() {
   const httpsCallbackUrl = `https://${nasHost}:${nasPort}/api/auth/xbox/callback`;
 
   return (
-    <div data-platform="xbox" className="mx-auto max-w-3xl pb-4">
+    <div data-platform="xbox" className="mx-auto max-w-5xl pb-4">
       {/* Header */}
       <div className="mb-6">
         <button
@@ -173,7 +176,7 @@ export default function XboxGuidePage() {
                   </div>
                 </div>
                 <div className="mt-2 text-ink-subtle text-xs">The commands above are pre-filled with <Code>{nasHost}</Code> and port <Code>{nasPort}</Code> detected from the address bar.</div>
-                <div className="mt-2 notice notice-danger text-xs">
+                <div className="mt-2 min-w-0 rounded-xl border border-rose-400/30 bg-rose-400/10 px-3 py-2.5 text-xs leading-relaxed text-rose-200/85 break-words [overflow-wrap:anywhere]">
                   <strong>SSH &quot;administratively prohibited&quot; error?</strong> Your NAS has TCP forwarding disabled in sshd_config, common on Synology, QNAP, and similar appliances, on truenas scale this can be enabled in the UI. Use the <strong>netsh / pfctl / socat</strong> approach above, or switch to <strong>Option C</strong> or <strong>Option D</strong>.
                 </div>
               </li>

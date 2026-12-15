@@ -17,29 +17,30 @@ export default function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <a
       href="/"
-      className={`${groupClass} inline-flex items-center gap-2.5 rounded-xl outline-none`}
-      aria-label="cpak home"
+      className={`${groupClass} inline-flex flex-col rounded-xl outline-none`}
+      aria-label="cpak — Cross Platform Achievement Keeper home"
     >
-      <span
-        aria-hidden="true"
-        className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-[11px] border border-white/10 bg-[#171c27] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors group-hover:border-white/20"
-      >
-        <span className="flex items-end gap-[3px]">
-          <span className="h-2.5 w-[4px] rounded-full bg-[var(--steam-accent)]" />
-          <span className="h-4 w-[4px] rounded-full bg-[var(--xbox-accent)]" />
-          <span className="h-[18px] w-[4px] rounded-full bg-[var(--playstation-accent)]" />
+      <span className="inline-flex items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-[11px] border border-white/10 bg-[#171c27] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors group-hover:border-white/20"
+        >
+          <img
+            src="/favicon.svg"
+            alt=""
+            draggable={false}
+            className="h-full w-full object-cover"
+          />
         </span>
-      </span>
-      <span className="flex flex-col leading-none">
-        <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] tracking-[-0.045em] text-white`}>
+        <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] leading-none tracking-[-0.045em] text-white`}>
           cpak
         </span>
-        {!compact && (
-          <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.2em] text-ink-subtle">
-            Achievement keeper
-          </span>
-        )}
       </span>
+      {!compact && (
+        <span className="mt-1.5 whitespace-nowrap pl-[46px] text-[7px] font-semibold uppercase leading-none tracking-[0.06em] text-ink-subtle">
+          Cross Platform Achievement Keeper
+        </span>
+      )}
     </a>
   );
 }

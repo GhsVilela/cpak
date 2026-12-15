@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiClient } from '../services/apiClient';
 import { StarIcon } from './icons';
 
@@ -12,12 +12,20 @@ interface Profile {
   isDefault?: boolean;
 }
 
+export interface SelectedProfileSummary {
+  _id: string;
+  profileId: string;
+  displayName: string;
+}
+
 interface ProfileSelectorProps {
   platform: 'steam' | 'xbox' | 'playstation';
   selectedProfileId?: string;
   onSelectProfile: (profileId: string) => void;
   onError?: (error: string) => void;
   onProfilesLoaded?: (count: number) => void;
+  /** Reports the currently selected profile so page chrome can show its platform ID. */
+  onSelectedProfileChange?: (profile: SelectedProfileSummary | null) => void;
   /** Increment to force a profile data reload (e.g. after sync completes) */
   reloadTrigger?: number;
 }
@@ -28,11 +36,26 @@ export default function ProfileSelector({
   onSelectProfile,
   onError,
   onProfilesLoaded,
+  onSelectedProfileChange,
   reloadTrigger,
 }: ProfileSelectorProps) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
+  const onSelectedProfileChangeRef = useRef(onSelectedProfileChange);
+
+  useEffect(() => {
+    onSelectedProfileChangeRef.current = onSelectedProfileChange;
+  }, [onSelectedProfileChange]);
+
+  useEffect(() => {
+    const selected = profiles.find((profile) => profile._id === selectedProfileId);
+    onSelectedProfileChangeRef.current?.(
+      selected
+        ? { _id: selected._id, profileId: selected.profileId, displayName: selected.displayName }
+        : null,
+    );
+  }, [profiles, selectedProfileId]);
 
   useEffect(() => {
     loadProfiles();

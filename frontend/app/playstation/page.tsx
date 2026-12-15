@@ -3,7 +3,7 @@
 import { useEffect, useState, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
-import ProfileSelector from '../../components/ProfileSelector';
+import ProfileSelector, { type SelectedProfileSummary } from '../../components/ProfileSelector';
 import GameGrid from '../../components/GameGrid';
 import GameToolbar from '../../components/GameToolbar';
 import { StatsStrip, StatTile } from '../../components/StatsStrip';
@@ -129,6 +129,7 @@ function PlayStationPageContent() {
   const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>(
     searchParams.get('profileId') || undefined
   );
+  const [currentProfile, setCurrentProfile] = useState<SelectedProfileSummary | null>(null);
   const [selectedProfile, setSelectedProfile] = useState<PSNProfile | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -453,6 +454,7 @@ function PlayStationPageContent() {
       <LibraryHeader
         platform="playstation"
         title="PlayStation Trophies"
+        eyebrow={currentProfile?.profileId}
         actions={
           selectedProfileId ? (
             <>
@@ -485,6 +487,7 @@ function PlayStationPageContent() {
           onSelectProfile={handleProfileChange}
           onError={handleProfileError}
           onProfilesLoaded={(count) => setNoProfiles(count === 0)}
+          onSelectedProfileChange={setCurrentProfile}
           reloadTrigger={reloadTrigger}
         />
       </LibraryHeader>

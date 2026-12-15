@@ -183,7 +183,7 @@ export default function EditProfilePage({ params }: PageProps) {
 
   if (loading) {
     return (
-      <div className="mx-auto flex max-w-2xl items-center gap-3 py-12 text-sm text-ink-muted">
+      <div className="mx-auto flex max-w-5xl items-center gap-3 py-12 text-sm text-ink-muted">
         <span className="h-2 w-2 animate-pulse rounded-full bg-white/40" />
         Loading profile...
       </div>
@@ -192,7 +192,7 @@ export default function EditProfilePage({ params }: PageProps) {
 
   if (!profile) {
     return (
-      <div className="panel mx-auto max-w-2xl px-6 py-12 text-center">
+      <div className="panel mx-auto max-w-5xl px-6 py-12 text-center">
         <p className="mb-4 text-sm text-rose-300">Profile not found</p>
         <button onClick={() => router.push(returnTo)} className="btn btn-secondary">
           Back
@@ -202,7 +202,7 @@ export default function EditProfilePage({ params }: PageProps) {
   }
 
   return (
-    <div data-platform={profile.platform} className="mx-auto max-w-2xl pb-4">
+    <div data-platform={profile.platform} className="mx-auto max-w-5xl pb-4">
       <button
         onClick={() => router.push(returnTo)}
         className="group mb-5 inline-flex items-center gap-1.5 rounded-lg py-1 text-[13px] font-semibold text-ink-muted transition hover:text-ink"
