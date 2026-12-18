@@ -44,6 +44,20 @@ describe('GameGrid', () => {
     expect(screen.getByText('No games found')).toBeInTheDocument();
   });
 
+  it('uses a dense three-column square grid on phones', () => {
+    render(<GameGrid games={[makeGame('1'), makeGame('2')]} />);
+    const grid = screen.getByTestId('game-grid');
+    expect(grid.className).toContain('grid-cols-3');
+    expect(grid.className).toContain('sm:grid-cols-4');
+
+    // Each tile keeps a square footprint and no separate vertical info panel.
+    const squareTiles = Array.from(grid.children);
+    expect(squareTiles).toHaveLength(2);
+    for (const tile of squareTiles) {
+      expect(tile.className).toContain('aspect-square');
+    }
+  });
+
   it('opens the mobile game actions sheet', async () => {
     const user = userEvent.setup();
     render(<GameGrid games={[makeGame('1')]} />);

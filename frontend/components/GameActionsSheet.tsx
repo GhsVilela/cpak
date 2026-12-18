@@ -83,7 +83,7 @@ export default function GameActionsSheet({
         type="button"
         aria-label="Close game actions"
         onClick={onClose}
-        className="absolute inset-0 h-full w-full bg-black/70"
+        className="absolute inset-0 h-full w-full bg-black/75 backdrop-blur-sm"
       />
 
       <div
@@ -91,21 +91,21 @@ export default function GameActionsSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="game-actions-title"
-        className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-3 shadow-2xl"
+        className="absolute inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-lg overflow-y-auto rounded-t-[24px] border-t border-white/[0.1] bg-[#11141c] px-4 pt-2.5 shadow-2xl animate-sheet-up"
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
         <div
           aria-hidden="true"
-          className="mx-auto mb-3 h-1 w-10 rounded-full bg-gray-600"
+          className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"
         />
 
-        <div className="mb-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+        <div className="mb-4 px-1">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-ink-subtle">
             Game options
           </p>
           <h2
             id="game-actions-title"
-            className="mt-1 truncate text-lg font-bold text-white"
+            className="mt-1 truncate text-lg font-[680] tracking-[-0.02em] text-ink"
           >
             {title}
           </h2>
@@ -116,68 +116,40 @@ export default function GameActionsSheet({
             ref={editButtonRef}
             type="button"
             onClick={onEdit}
-            className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-gray-800 px-4 text-left text-sm font-medium text-gray-100 transition-colors active:bg-gray-700"
+            className="flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.035] px-4 text-left text-sm font-semibold text-ink transition-colors hover:bg-white/[0.065] active:bg-white/[0.08]"
           >
-            <svg
-              className="h-5 w-5 shrink-0 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-              />
-            </svg>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.055] text-ink-muted">
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+            </span>
             <span>Edit game</span>
           </button>
 
           <button
             type="button"
             onClick={onHide}
-            className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-gray-800 px-4 text-left text-sm font-medium text-gray-100 transition-colors active:bg-gray-700"
+            className="flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.035] px-4 text-left text-sm font-semibold text-ink transition-colors hover:bg-white/[0.065] active:bg-white/[0.08]"
           >
-            <svg
-              className="h-5 w-5 shrink-0 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              {isHidden ? (
-                <>
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                  />
-                </>
-              ) : (
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21"
-                />
-              )}
-            </svg>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.055] text-ink-muted">
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                {isHidden ? (
+                  <>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  </>
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" />
+                )}
+              </svg>
+            </span>
             <span>{isHidden ? 'Unhide game' : 'Hide game'}</span>
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-12 w-full items-center justify-center rounded-xl border border-gray-600 px-4 text-sm font-semibold text-gray-300 transition-colors active:bg-gray-800"
+            className="btn btn-ghost min-h-[48px] w-full text-[13px] font-semibold"
           >
             Cancel
           </button>

@@ -1,13 +1,29 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
-import Logo from "@/components/Logo";
+import AppShell from "@/components/AppShell";
+
+const onest = localFont({
+  src: "./fonts/onest-latin-variable.woff2",
+  variable: "--font-onest",
+  weight: "100 900",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "cpak - Cross Platform Achievement Keeper",
+  applicationName: "Cross Platform Achievement Keeper",
+  title: "CPAK - Cross Platform Achievement Keeper",
   description: "Self-hosted trophy hunter for Steam, Xbox, PlayStation",
   icons: {
     icon: "/favicon.svg",
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#080a0f",
 };
 
 export default function RootLayout({
@@ -16,20 +32,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={onest.variable}>
       <body>
-        <nav className="border-b border-gray-800 bg-gray-900/50 backdrop-blur">
-          <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-4">
-            <Logo />
-            <div className="flex gap-4 text-sm overflow-x-auto no-scrollbar">
-              <a href="/steam" className="whitespace-nowrap hover:text-[var(--steam-accent)] transition">Steam</a>
-              <a href="/xbox" className="whitespace-nowrap hover:text-[var(--xbox-accent)] transition">Xbox</a>
-              <a href="/playstation" className="whitespace-nowrap hover:text-[var(--playstation-accent)] transition">PlayStation</a>
-              <a href="/settings" className="whitespace-nowrap hover:text-gray-300 transition">Settings</a>
-            </div>
-          </div>
-        </nav>
-        <main className="container mx-auto px-4 py-8">{children}</main>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

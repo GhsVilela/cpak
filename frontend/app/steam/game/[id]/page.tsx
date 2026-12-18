@@ -4,6 +4,16 @@ import { use, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../../../services/apiClient';
 import AchievementRarity from '../../../../components/AchievementRarity';
+import {
+  DetailBackButton,
+  DetailErrorState,
+  DetailGroupSection,
+  DetailLoading,
+  DetailRow,
+  DetailSectionHeading,
+  GameDetailHero,
+} from '../../../../components/GameDetailParts';
+import { AlertTriangleIcon, LockIcon, StarIcon } from '../../../../components/icons';
 import { isPlatformListUrl } from '../../../../lib/navigation';
 
 interface Game {
@@ -20,6 +30,9 @@ interface Game {
   ownershipSource?: 'owned' | 'family_shared' | 'played_history';
   achievementsFetchFailed?: boolean;
   hasAchievementGroups?: boolean;
+  heroImagePath?: string | null;
+  capsuleImagePath?: string | null;
+  iconImagePath?: string | null;
 }
 
 interface Achievement {
@@ -124,57 +137,32 @@ function GlobalPercent({ achievement, muted = false }: { achievement: Achievemen
 }
 
 function AchievementCard({ achievement, locked = false }: { achievement: Achievement; locked?: boolean }) {
-  if (locked) {
-    return (
-      <div className="flex items-center gap-4 rounded-xl border border-[var(--border-muted)] bg-[var(--surface-muted)] p-4 opacity-70 transition-colors">
-        <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
-          {achievement.iconGrayPath ? (
-            <img
-              src={`/api/icons/${achievement.iconGrayPath}`}
-              alt={achievement.name}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span className="text-2xl grayscale">🔒</span>
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-lg font-semibold text-gray-400">{achievement.name}</h3>
-          {achievement.description && (
-            <p className="mt-1 text-sm text-gray-500">{achievement.description}</p>
-          )}
-          <GlobalPercent achievement={achievement} muted />
-        </div>
-      </div>
-    );
-  }
+  const iconPath = locked
+    ? achievement.iconGrayPath ?? achievement.iconPath
+    : achievement.iconPath ?? achievement.iconGrayPath;
 
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-      <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/30">
-        {achievement.iconPath ? (
+    <DetailRow
+      locked={locked}
+      icon={
+        iconPath ? (
           <img
-            src={`/api/icons/${achievement.iconPath}`}
+            src={`/api/icons/${iconPath}`}
             alt={achievement.name}
-            className="h-full w-full object-cover"
+            className={`h-full w-full object-cover ${locked && !achievement.iconGrayPath ? 'grayscale' : ''}`}
+            loading="lazy"
           />
+        ) : locked ? (
+          <LockIcon className="h-5 w-5 text-ink-subtle" />
         ) : (
-          <span className="text-2xl">🏆</span>
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-lg font-semibold">{achievement.name}</h3>
-        {achievement.description && (
-          <p className="mt-1 text-sm text-gray-400">{achievement.description}</p>
-        )}
-        <GlobalPercent achievement={achievement} />
-        {achievement.unlockedAt && (
-          <p className="mt-2 text-xs text-gray-500">
-            Unlocked: {new Date(achievement.unlockedAt).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}
-          </p>
-        )}
-      </div>
-    </div>
+          <StarIcon className="h-5 w-5 text-ink-subtle" />
+        )
+      }
+      title={achievement.name}
+      description={achievement.description}
+      rarity={<GlobalPercent achievement={achievement} muted={locked} />}
+      unlockedAt={locked ? undefined : achievement.unlockedAt}
+    />
   );
 }
 
@@ -185,109 +173,64 @@ function AchievementGroupSection({
   group: AchievementGroup;
   defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   const groupUnlocked = group.items.filter((a) => a.unlockedAt);
   const groupLocked = group.items.filter((a) => !a.unlockedAt);
   const percent = group.items.length > 0 ? Math.round((groupUnlocked.length / group.items.length) * 100) : 0;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-[var(--surface-raised)]"
-      >
-        <span className={`text-xs text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center justify-between gap-4">
-            <span
-              className="min-w-0 flex-1 truncate text-lg font-semibold text-[var(--steam-accent)]"
-              title={group.name}
-            >
-              {group.name}
-            </span>
-            <span className="shrink-0 text-sm text-gray-400">
-              {groupUnlocked.length} / {group.items.length}
-            </span>
-          </span>
-          <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-[var(--border-muted)]">
-            <span
-              className="block h-full rounded-full bg-[var(--steam-accent)] transition-all"
-              style={{ width: `${percent}%` }}
-            />
-          </span>
-        </span>
-      </button>
-
-      {open && (
-        <div className="space-y-4 border-t border-[var(--border-muted)] px-4 pb-4 pt-4">
-          {groupUnlocked.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
-                Unlocked ({groupUnlocked.length})
-              </h3>
-              <div className="space-y-2">
-                {groupUnlocked.map((achievement) => (
-                  <AchievementCard key={achievement._id} achievement={achievement} />
-                ))}
-              </div>
+    <DetailGroupSection
+      title={group.name}
+      percent={percent}
+      summary={`${groupUnlocked.length} / ${group.items.length}`}
+      defaultOpen={defaultOpen}
+    >
+      <div className="space-y-4">
+        {groupUnlocked.length > 0 && (
+          <div>
+            <h3 className="mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle">
+              Unlocked ({groupUnlocked.length})
+            </h3>
+            <div className="space-y-2">
+              {groupUnlocked.map((achievement) => (
+                <AchievementCard key={achievement._id} achievement={achievement} />
+              ))}
             </div>
-          )}
-          {groupLocked.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Locked ({groupLocked.length})
-              </h3>
-              <div className="space-y-2">
-                {groupLocked.map((achievement) => (
-                  <AchievementCard key={achievement._id} achievement={achievement} locked />
-                ))}
-              </div>
+          </div>
+        )}
+        {groupLocked.length > 0 && (
+          <div>
+            <h3 className="mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle">
+              Locked ({groupLocked.length})
+            </h3>
+            <div className="space-y-2">
+              {groupLocked.map((achievement) => (
+                <AchievementCard key={achievement._id} achievement={achievement} locked />
+              ))}
             </div>
-          )}
-        </div>
-      )}
-    </div>
+          </div>
+        )}
+      </div>
+    </DetailGroupSection>
   );
 }
 
 function ArchivedGroupSection({ achievements }: { achievements: Achievement[] }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-[var(--surface-raised)]"
-      >
-        <span className={`text-xs text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>▶</span>
-        <span className="flex min-w-0 flex-1 items-center justify-between gap-4">
-          <span
-            className="min-w-0 flex-1 truncate text-lg font-semibold text-[var(--steam-accent)]"
-            title="Archived / Removed by developer"
-          >
-            Archived / Removed by developer
-          </span>
-          <span className="shrink-0 text-sm text-gray-400">{achievements.length}</span>
-        </span>
-      </button>
-
-      {open && (
-        <div className="border-t border-[var(--border-muted)] px-4 pb-4 pt-4">
-          <p className="mb-4 text-sm text-gray-500">
-            These achievements can no longer be earned. They are kept because you unlocked them and are not counted toward completion.
-          </p>
-          <div className="space-y-2">
-            {achievements.map((achievement) => (
-              <AchievementCard key={achievement._id} achievement={achievement} />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+    <DetailGroupSection
+      title="Archived / Removed by developer"
+      percent={0}
+      summary={achievements.length}
+      hideProgress
+    >
+      <p className="mb-4 px-1 text-xs leading-relaxed text-ink-subtle">
+        These achievements can no longer be earned. They are kept because you unlocked them and are not counted toward completion.
+      </p>
+      <div className="space-y-2">
+        {achievements.map((achievement) => (
+          <AchievementCard key={achievement._id} achievement={achievement} />
+        ))}
+      </div>
+    </DetailGroupSection>
   );
 }
 
@@ -346,27 +289,11 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
   };
 
   if (loading) {
-    return (
-      <div className="mx-auto max-w-4xl">
-        <p className="text-gray-400">Loading game details...</p>
-      </div>
-    );
+    return <DetailLoading />;
   }
 
   if (error || !game) {
-    return (
-      <div className="mx-auto max-w-4xl">
-        <div className="mb-4 rounded-xl border border-red-500/50 bg-red-900/20 px-4 py-3 text-red-400">
-          {error || 'Game not found'}
-        </div>
-        <button
-          onClick={() => router.push(backHref)}
-          className="text-[var(--steam-accent)] hover:underline"
-        >
-          ← Back to games
-        </button>
-      </div>
-    );
+    return <DetailErrorState message={error || 'Game not found'} onBack={() => router.push(backHref)} />;
   }
 
   const activeAchievements = achievements.filter(
@@ -382,74 +309,57 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
   const expandSingleGroup = groups.length === 1;
   const ownershipSourceInfo = getOwnershipSourceInfo(game);
 
-  return (
-    <div className="mx-auto max-w-4xl">
-      {/* Back button */}
-      <button
-        onClick={() => router.push(backHref)}
-        className="mb-6 flex items-center gap-2 text-sm text-[var(--steam-accent)] transition hover:underline"
-      >
-        <span>←</span> Back to games
-      </button>
+  const stats: { label: string; value: React.ReactNode; warning?: boolean; title?: string }[] = [
+    {
+      label: 'Achievements',
+      value: (
+        <>
+          {game.achievementsUnlocked} / {game.achievementsTotal}
+        </>
+      ),
+    },
+  ];
 
-      {/* Game header */}
-      <div className="relative mb-6 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-lg">
-        <div
-          className="absolute inset-x-0 top-0 h-1"
-          style={{ background: 'linear-gradient(90deg, var(--steam-accent), transparent)' }}
-        />
-        <h1 className="mb-4 text-3xl font-bold">{game.customTitle || game.title}</h1>
-        <div className="flex flex-nowrap items-center gap-0 overflow-x-auto text-sm divide-x divide-[var(--border)]">
-          <div className="shrink-0 whitespace-nowrap pr-5">
-            <div className="text-xs uppercase tracking-wide text-gray-400">Achievements</div>
-            <div className="mt-0.5 font-semibold">
-              {game.achievementsUnlocked} / {game.achievementsTotal}
-            </div>
-          </div>
-          <div className="shrink-0 whitespace-nowrap px-5">
-            <div className="text-xs uppercase tracking-wide text-gray-400">Completion</div>
-            <div className="mt-0.5 font-semibold">
-              {game.completionPercent}%
-            </div>
-          </div>
-          {game.playTimeMinutes !== undefined && game.playTimeMinutes > 0 && (
-            <div className="shrink-0 whitespace-nowrap px-5">
-              <div className="text-xs uppercase tracking-wide text-gray-400">Time Played</div>
-              <div className="mt-0.5 font-semibold">{formatPlaytime(game.playTimeMinutes)}</div>
-            </div>
-          )}
-          {game.lastPlayed && (
-            <div className="shrink-0 whitespace-nowrap px-5">
-              <div className="text-xs uppercase tracking-wide text-gray-400">Last Played</div>
-              <div className="mt-0.5 font-semibold" title={new Date(game.lastPlayed).toLocaleString()}>
-                {formatLastPlayed(game.lastPlayed)}
-              </div>
-            </div>
-          )}
-          {ownershipSourceInfo && (
-            <div className="shrink-0 whitespace-nowrap px-5">
-              <div className="text-xs uppercase tracking-wide text-gray-400">Source</div>
-              <div className="mt-0.5 font-semibold text-yellow-400" title={ownershipSourceInfo.tooltip}>
-                {ownershipSourceInfo.label}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="mt-4 h-3 overflow-hidden rounded-full bg-[var(--border-muted)]">
-          <div
-            className="h-full bg-[var(--steam-accent)] transition-all"
-            style={{ width: `${game.completionPercent}%` }}
-          />
-        </div>
-      </div>
+  if (game.playTimeMinutes !== undefined && game.playTimeMinutes > 0) {
+    stats.push({ label: 'Time Played', value: formatPlaytime(game.playTimeMinutes) });
+  }
+  if (game.lastPlayed) {
+    stats.push({
+      label: 'Last Played',
+      value: formatLastPlayed(game.lastPlayed),
+      title: new Date(game.lastPlayed).toLocaleString(),
+    });
+  }
+  if (ownershipSourceInfo) {
+    stats.push({
+      label: 'Source',
+      value: ownershipSourceInfo.label,
+      warning: true,
+      title: ownershipSourceInfo.tooltip,
+    });
+  }
+
+  return (
+    <div data-platform="steam" className="mx-auto max-w-5xl">
+      <DetailBackButton onClick={() => router.push(backHref)} />
+
+      <GameDetailHero
+        platform="steam"
+        title={game.customTitle || game.title}
+        completionPercent={game.completionPercent}
+        heroImagePath={game.heroImagePath}
+        capsuleImagePath={game.capsuleImagePath}
+        iconImagePath={game.iconImagePath}
+        stats={stats}
+      />
 
       {/* Warning banner for games with failed achievement fetch */}
       {game.achievementsFetchFailed && (
-        <div className="mb-6 flex items-start gap-3 rounded-xl border border-yellow-600/60 bg-yellow-900/20 px-4 py-3 text-yellow-400">
-          <span className="mt-0.5 text-xl">⚠️</span>
-          <div>
-            <p className="font-semibold">Achievement data unavailable</p>
-            <p className="mt-1 text-sm text-yellow-500">
+        <div className="notice notice-warning mb-6">
+          <AlertTriangleIcon className="mt-0.5 h-[18px] w-[18px] shrink-0" />
+          <div className="min-w-0">
+            <p className="font-semibold text-ink">Achievement data unavailable</p>
+            <p className="mt-1 text-xs leading-relaxed text-amber-200/75 sm:text-[13px]">
               This game appears in your play history but unlocked achievements could not be fetched.
               This usually happens when a game license has been revoked due to a refunded game, a limited-time free-to-play campaign, or no longer being part of a family sharing group.
               The game is still shown in your library for reference.
@@ -459,7 +369,7 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
       )}
 
       {/* Achievements list */}
-      <div className="space-y-6">
+      <div className="space-y-5">
         {showGroups ? (
           <>
             {groups.map((group) => (
@@ -475,42 +385,40 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
           </>
         ) : (
           <>
-            {/* Unlocked achievements */}
             {unlockedAchievements.length > 0 && (
-              <div>
-                <h2 className="mb-4 text-xl font-semibold text-[var(--steam-accent)]">
+              <section>
+                <DetailSectionHeading>
                   Unlocked ({unlockedAchievements.length})
-                </h2>
+                </DetailSectionHeading>
                 <div className="space-y-2">
                   {unlockedAchievements.map((achievement) => (
                     <AchievementCard key={achievement._id} achievement={achievement} />
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
-            {/* Locked achievements */}
             {lockedAchievements.length > 0 && (
-              <div>
-                <h2 className="mb-4 text-xl font-semibold text-gray-400">
+              <section>
+                <DetailSectionHeading muted>
                   Locked ({lockedAchievements.length})
-                </h2>
+                </DetailSectionHeading>
                 <div className="space-y-2">
                   {lockedAchievements.map((achievement) => (
                     <AchievementCard key={achievement._id} achievement={achievement} locked />
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
             {/* Earned achievements that Steam no longer offers. These are shown
                 for historical credit but excluded from totals/completion. */}
             {archivedAchievements.length > 0 && (
-              <div>
-                <h2 className="mb-2 text-xl font-semibold text-[var(--steam-accent)]">
+              <section>
+                <DetailSectionHeading className="text-[var(--steam-accent)]">
                   Archived / Removed by developer ({archivedAchievements.length})
-                </h2>
-                <p className="mb-4 text-sm text-gray-500">
+                </DetailSectionHeading>
+                <p className="mb-3 text-xs leading-relaxed text-ink-subtle">
                   These achievements can no longer be earned. They are kept because you unlocked them and are not counted toward completion.
                 </p>
                 <div className="space-y-2">
@@ -518,13 +426,13 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
                     <AchievementCard key={achievement._id} achievement={achievement} />
                   ))}
                 </div>
-              </div>
+              </section>
             )}
           </>
         )}
 
         {activeAchievements.length === 0 && archivedAchievements.length === 0 && (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] py-12 text-center text-gray-400">
+          <div className="panel px-6 py-12 text-center text-sm text-ink-subtle">
             <p>No achievement data available for this game or sync is still in progress.</p>
           </div>
         )}

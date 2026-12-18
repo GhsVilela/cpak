@@ -34,6 +34,9 @@ Thumbs.db
 
 # Testing
 coverage/
+playwright-report/
+test-results/
+blob-report/
 
 # Docker volumes (data persists in named volumes)
 data/

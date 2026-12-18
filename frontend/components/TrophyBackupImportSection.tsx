@@ -213,7 +213,7 @@ export default function TrophyBackupImportSection({
     <div className="space-y-6" data-testid="trophy-backup-section">
       {/* Step 1 — console generation */}
       <div>
-        <div className="text-sm text-gray-400 mb-3">
+        <div className="mb-3 text-[13px] font-medium text-ink-muted">
           1. Which console is this backup from?
         </div>
         <div className="grid grid-cols-3 gap-3">
@@ -229,12 +229,12 @@ export default function TrophyBackupImportSection({
                   setResult(null);
                 }}
                 disabled={!option.available || busy}
-                className={`px-3 py-4 rounded-lg border text-center transition ${
+                className={`rounded-xl border px-3 py-3.5 text-center transition ${
                   selected
-                    ? 'border-[var(--playstation-accent)] bg-[var(--playstation-accent)]/10 text-white'
+                    ? 'border-[var(--playstation-accent)] bg-page-accent text-ink'
                     : option.available
-                      ? 'border-gray-600 hover:border-gray-500 text-gray-200'
-                      : 'border-gray-700 text-gray-600 cursor-not-allowed'
+                      ? 'border-white/[0.08] bg-white/[0.025] text-ink-muted hover:border-white/[0.16] hover:text-ink'
+                      : 'border-white/[0.04] text-ink-subtle/50 cursor-not-allowed'
                 }`}
               >
                 <div className="font-semibold text-sm">{option.label}</div>
@@ -249,7 +249,7 @@ export default function TrophyBackupImportSection({
 
       {/* Step 2 — file selection */}
       <div className={console_ === 'ps5' ? '' : 'opacity-40 pointer-events-none'}>
-        <div className="text-sm text-gray-400 mb-3">2. Select your backup file</div>
+        <div className="mb-3 text-[13px] font-medium text-ink-muted">2. Select your backup file</div>
 
         {!file ? (
           <div
@@ -259,8 +259,8 @@ export default function TrophyBackupImportSection({
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
-            className={`border-2 border-dashed rounded-lg p-6 text-center transition ${
-              dragging ? 'border-[var(--playstation-accent)] bg-gray-700/40' : 'border-gray-600'
+            className={`rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${
+              dragging ? 'border-[var(--playstation-accent)] bg-page-accent' : 'border-white/[0.1] bg-white/[0.018]'
             }`}
           >
             <input
@@ -271,35 +271,35 @@ export default function TrophyBackupImportSection({
               onChange={handleFileInput}
               data-testid="trophy-backup-input"
             />
-            <p className="text-sm text-gray-300 mb-3">
+            <p className="mb-3 text-[13px] text-ink-muted">
               Drop your backup here, or
             </p>
             <button
               onClick={() => inputRef.current?.click()}
               disabled={busy || console_ !== 'ps5'}
-              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium text-sm transition text-gray-200"
+              className="btn btn-secondary"
             >
               Choose File
             </button>
-            <p className="text-xs text-gray-500 mt-3">
+            <p className="field-hint">
               ZIP of the PS5 trophy2 folders, a single TRPTITLE.DAT, or a TROPHY.UCP.
             </p>
           </div>
         ) : (
-          <div className="bg-gray-700/50 rounded-lg p-4 flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.06] bg-white/[0.03] p-3.5">
             <div className="min-w-0">
               <div
-                className="text-sm text-white truncate"
+                className="truncate text-[13px] font-medium text-ink"
                 data-testid="trophy-backup-selected-file"
               >
                 {file.name}
               </div>
-              <div className="text-xs text-gray-400">{formatFileSize(file.size)}</div>
+              <div className="text-xs text-ink-subtle">{formatFileSize(file.size)}</div>
             </div>
             {!busy && (
               <button
                 onClick={handleRemove}
-                className="text-xs text-gray-400 hover:text-white transition whitespace-nowrap"
+                className="btn btn-ghost btn-sm"
               >
                 Remove
               </button>
@@ -311,22 +311,20 @@ export default function TrophyBackupImportSection({
       {/* Progress */}
       {busy && (
         <div>
-          <div className="flex items-center justify-between text-sm mb-2">
-            <span className="text-gray-300">
+          <div className="mb-2 flex items-center justify-between text-[13px]">
+            <span className="text-ink">
               {processing ? 'Importing trophies…' : `Uploading… ${progress}%`}
             </span>
-            {!processing && <span className="text-gray-400">{progress}%</span>}
+            {!processing && <span className="tabular text-ink-subtle">{progress}%</span>}
           </div>
-          <div className="w-full bg-gray-700 rounded-full h-2.5 overflow-hidden">
+          <div className="progress-track h-2">
             <div
-              className={`h-2.5 rounded-full bg-[var(--playstation-accent)] transition-all ${
-                processing ? 'animate-pulse' : ''
-              }`}
+              className={`progress-fill h-2 ${processing ? 'animate-pulse' : ''}`}
               style={{ width: `${processing ? 100 : progress}%` }}
             />
           </div>
           {processing && (
-            <p className="text-xs text-gray-500 mt-2">
+            <p className="mt-2 text-xs text-ink-subtle">
               Parsing the backup and saving the games. This can take a moment for large files.
             </p>
           )}
@@ -335,7 +333,7 @@ export default function TrophyBackupImportSection({
 
       {/* Error */}
       {error && (
-        <div className="bg-red-900/30 border border-red-600 text-red-300 px-4 py-3 rounded text-sm">
+        <div className="notice notice-danger">
           {error}
           {file && (
             <button
@@ -354,10 +352,10 @@ export default function TrophyBackupImportSection({
       {/* Result — feedback stays inline, no toast */}
       {result && !busy && (
         <div
-          className={`rounded border px-4 py-3 text-sm ${
+          className={`rounded-xl border px-4 py-3.5 text-[13px] ${
             hasSuccess
-              ? 'bg-green-900/30 border-green-600 text-green-200'
-              : 'bg-blue-900/30 border-blue-600 text-blue-200'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
+              : 'border-sky-500/30 bg-sky-500/10 text-sky-100'
           }`}
           data-testid="trophy-backup-result"
         >
@@ -378,9 +376,9 @@ export default function TrophyBackupImportSection({
             </ul>
           )}
           {ignoredCount > 0 && (
-            <div className="mt-2 text-xs text-gray-300">
+            <div className="mt-2 text-xs text-ink-muted">
               Skipped {ignoredCount} backup file{ignoredCount === 1 ? '' : 's'} with no trophy progress in this backup.
-              <ul className="mt-1 space-y-0.5 text-gray-400 max-h-40 overflow-auto">
+              <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto text-ink-subtle">
                 {ignored.map((item) => (
                   <li key={item.file} className="truncate" title={item.file}>
                     {item.file.split(/[\\/]/).pop()} — {item.reason}
@@ -390,7 +388,7 @@ export default function TrophyBackupImportSection({
             </div>
           )}
           {(alreadyTracked > 0 || emptyBackups > 0) && (
-            <div className="mt-2 text-xs text-gray-300">
+            <div className="mt-2 text-xs text-ink-muted">
               Skipped {alreadyTracked} already tracked
               {emptyBackups > 0 ? ` and ${emptyBackups} with no unlocked trophies` : ''}.
             </div>
@@ -415,7 +413,7 @@ export default function TrophyBackupImportSection({
         {result && !busy ? (
           <button
             onClick={handleRemove}
-            className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded font-medium text-sm transition text-gray-200"
+            className="btn btn-secondary"
           >
             Import Another Backup
           </button>
@@ -423,7 +421,7 @@ export default function TrophyBackupImportSection({
           <button
             onClick={handleConfirm}
             disabled={!file || !console_ || busy}
-            className="px-4 py-2 bg-[var(--playstation-accent)] hover:opacity-90 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium text-sm transition text-white"
+            className="btn btn-primary"
           >
             {busy ? 'Importing…' : 'Confirm Import'}
           </button>

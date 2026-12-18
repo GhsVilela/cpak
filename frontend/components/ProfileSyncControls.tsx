@@ -65,28 +65,33 @@ export default function ProfileSyncControls({
   };
 
   return (
-    <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex-1 min-w-0">
+    <div className="rounded-xl border border-white/[0.055] bg-black/15 p-3.5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1">
           {lastSync ? (
-            <div className="text-sm text-gray-400 flex items-center gap-2">
+            <div className="flex items-center gap-2 text-xs text-ink-muted">
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  lastSync.status === 'success' ? 'bg-emerald-400' : 'bg-rose-400'
+                }`}
+              />
               <span>Synced: {formatLastSync(lastSync.completedAt)}</span>
               {lastSync.status === 'success' ? (
-                <span className="text-green-400">✓</span>
+                <span className="text-emerald-400">✓</span>
               ) : (
-                <span className="text-red-400">✗</span>
+                <span className="text-rose-400">✗</span>
               )}
             </div>
           ) : !syncing ? (
-            <p className="text-sm text-gray-500">Never synced</p>
+            <p className="text-xs text-ink-subtle">Never synced</p>
           ) : (
-            <p className="text-sm text-gray-400">Syncing in progress...</p>
+            <p className="text-xs text-ink-muted">Syncing in progress...</p>
           )}
         </div>
         <button
           onClick={handleSync}
           disabled={syncing || disabled}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition text-sm whitespace-nowrap flex-shrink-0 w-full sm:w-auto"
+          className="btn btn-secondary w-full shrink-0 sm:w-auto"
           title={disabled ? 'Sync disabled during backup/restore operations or when another sync is in progress' : ''}
         >
           {syncing ? 'Syncing...' : 'Sync Now'}

@@ -36,27 +36,19 @@ export default function SyncStatus({ platform, profileId }: SyncStatusProps) {
   };
 
   return (
-    <div className="border border-gray-700 rounded-lg p-4 bg-gray-800">
-      <div className="flex items-center justify-between">
+    <div className="panel p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-semibold">Sync Status</h3>
-          <p className="text-sm text-gray-400">
+          <h3 className="section-title">Sync Status</h3>
+          <p className="mt-1 text-[13px] text-ink-muted">
             {syncing ? 'Syncing...' : 'Ready'}
           </p>
         </div>
-        <button
-          onClick={triggerSync}
-          disabled={syncing}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition"
-        >
+        <button onClick={triggerSync} disabled={syncing} className="btn btn-primary">
           {syncing ? 'Syncing...' : 'Sync Now'}
         </button>
       </div>
-      {error && (
-        <div className="mt-3 bg-red-900/20 border border-red-500 text-red-400 px-3 py-2 rounded text-sm">
-          {error}
-        </div>
-      )}
+      {error && <div className="notice notice-danger mt-3">{error}</div>}
     </div>
   );
 }

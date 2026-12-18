@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { SearchIcon, XIcon } from './icons';
 
 interface GameSearchInputProps {
   onSearch: (query: string) => void;
@@ -36,36 +37,22 @@ export default function GameSearchInput({ onSearch, placeholder = 'Search games.
 
   return (
     <div className="relative">
+      <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-ink-subtle" />
       <input
         type="text"
         value={value}
         onChange={handleChange}
         placeholder={placeholder}
-        className="w-full sm:w-64 px-4 py-2 pl-10 bg-[var(--surface)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)] placeholder-gray-500 focus:outline-none focus:border-[var(--toolbar-accent,#6366f1)] transition"
+        aria-label="Search games"
+        className="field !h-11 !rounded-xl !bg-white/[0.035] !pl-10 !pr-10 hover:!bg-white/[0.05]"
       />
-      {/* Search icon */}
-      <svg
-        className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-      </svg>
-      {/* Clear button */}
       {value && (
         <button
           onClick={handleClear}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition"
+          className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink-subtle transition hover:bg-white/[0.07] hover:text-ink"
           aria-label="Clear search"
         >
-          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-            <path
-              fillRule="evenodd"
-              d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-              clipRule="evenodd"
-            />
-          </svg>
+          <XIcon className="h-4 w-4" />
         </button>
       )}
     </div>
