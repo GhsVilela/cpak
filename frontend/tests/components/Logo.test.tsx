@@ -12,6 +12,15 @@ describe('Logo', () => {
   it('renders the application name', () => {
     render(<Logo />);
     expect(screen.getByText('cpak')).toBeInTheDocument();
+    expect(screen.getByText(/Cross Platform/i)).toBeInTheDocument();
+    expect(screen.getByText(/Achievement Keeper/i)).toBeInTheDocument();
+  });
+
+  it('renders the new icon asset next to the wordmark', () => {
+    const { container } = render(<Logo />);
+    const icon = container.querySelector('img');
+    expect(icon).toHaveAttribute('src', '/favicon.svg');
+    expect(icon?.closest('[aria-hidden="true"]')).toBeTruthy();
   });
 
   it('renders a link back to the home page', () => {
@@ -20,9 +29,16 @@ describe('Logo', () => {
     expect(link).toHaveAttribute('href', '/');
   });
 
-  it('renders the bracket characters', () => {
-    const { getAllByText } = render(<Logo />);
-    expect(getAllByText(/[\[\]]/)).toBeTruthy();
+  it('renders the redesigned emblem instead of bracket characters', () => {
+    const { container } = render(<Logo />);
+    expect(container.textContent).not.toMatch(/[\[\]]/);
+    expect(container.querySelector('[aria-hidden="true"]')).toBeTruthy();
+  });
+
+  it('does not treat the Xbox setup guide as an Xbox library page', () => {
+    usePathnameMock.mockReturnValue('/xbox-guide');
+    render(<Logo />);
+    expect(screen.getByRole('link').className).not.toContain('group-xbox');
   });
 
   it('applies steam class on steam pages', () => {

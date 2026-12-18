@@ -9,7 +9,10 @@
     "lint": "next lint",
     "test": "node --require ./polyfill.cjs node_modules/vitest/vitest.mjs run",
     "test:watch": "node --require ./polyfill.cjs node_modules/vitest/vitest.mjs",
-    "test:coverage": "node --require ./polyfill.cjs node_modules/vitest/vitest.mjs run --coverage"
+    "test:coverage": "node --require ./polyfill.cjs node_modules/vitest/vitest.mjs run --coverage",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:headed": "playwright test --headed"
   },
   "dependencies": {
     "next": "^15.1.4",
@@ -17,6 +20,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",

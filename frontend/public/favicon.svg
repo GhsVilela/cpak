@@ -1,5 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <text x="32" y="34" text-anchor="middle" dominant-baseline="central" font-family="'Courier New',Courier,monospace" font-weight="900" font-size="18" letter-spacing="0.5">
-    <tspan fill="#666">[</tspan><tspan fill="#66c0f4">c</tspan><tspan fill="#7fba00">p</tspan><tspan fill="#0070cc">ak</tspan><tspan fill="#666">]</tspan>
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-labelledby="cpak-title cpak-desc">
+  <title id="cpak-title">cpak — Cross Platform Achievement Keeper</title>
+  <desc id="cpak-desc">Three fanned game cards: two platform-colored cards behind a graphite card with a golden achievement star.</desc>
+  <defs>
+    <linearGradient id="cpak-bg" x1="28" y1="18" x2="486" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1C3058"/><stop offset="0.52" stop-color="#0E1933"/><stop offset="1" stop-color="#070C1D"/>
+    </linearGradient>
+    <radialGradient id="cpak-aura" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 230) rotate(90) scale(230 230)">
+      <stop stop-color="#6EA8FF" stop-opacity="0.18"/><stop offset="1" stop-color="#0B1328" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cpak-rim" x1="24" y1="24" x2="488" y2="488" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity="0.24"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.06"/><stop offset="1" stop-color="#fff" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="tri" x1="70" y1="70" x2="442" y2="442" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#42B6FF"/><stop offset="0.28" stop-color="#5EB8FF"/><stop offset="0.5" stop-color="#A4EE45"/><stop offset="0.72" stop-color="#5B9BFF"/><stop offset="1" stop-color="#4A7CF5"/>
+    </linearGradient>
+    <linearGradient id="cpak-gold" x1="190" y1="160" x2="322" y2="340" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF2A0"/><stop offset="0.5" stop-color="#FFC83D"/><stop offset="1" stop-color="#F09316"/>
+    </linearGradient>
+    <filter id="cpak-shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dy="10"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    
+    <linearGradient id="cpak-lime" x1="120" y1="140" x2="300" y2="400" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#C8F96B"/><stop offset="1" stop-color="#6FCB27"/>
+    </linearGradient>
+    <linearGradient id="cpak-cyan" x1="220" y1="140" x2="400" y2="410" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6FD0FF"/><stop offset="1" stop-color="#2E7AEA"/>
+    </linearGradient>
+    <linearGradient id="cpak-front" x1="160" y1="120" x2="350" y2="410" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2B3B5C"/><stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+
+  </defs>
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#cpak-bg)"/>
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#cpak-aura)"/>
+  <rect x="18" y="18" width="476" height="476" rx="106" stroke="url(#cpak-rim)" stroke-width="4"/>
+  
+  <!-- fanned library cards -->
+  <g filter="url(#cpak-shadow)">
+    <g transform="rotate(-17 256 280)">
+      <rect x="98" y="142" width="176" height="262" rx="38" fill="url(#cpak-lime)"/>
+      <rect x="114" y="158" width="144" height="230" rx="26" stroke="#fff" stroke-opacity="0.28" stroke-width="4"/>
+    </g>
+    <g transform="rotate(17 256 280)">
+      <rect x="238" y="142" width="176" height="262" rx="38" fill="url(#cpak-cyan)"/>
+      <rect x="254" y="158" width="144" height="230" rx="26" stroke="#fff" stroke-opacity="0.28" stroke-width="4"/>
+    </g>
+    <rect x="151" y="116" width="210" height="302" rx="44" fill="url(#cpak-front)" stroke="#EEF4FF" stroke-opacity="0.9" stroke-width="7"/>
+    <rect x="169" y="134" width="174" height="266" rx="31" stroke="#fff" stroke-opacity="0.08" stroke-width="3"/>
+    <path d="M256 196L268.5 234L306 252L268.5 270L256 308L243.5 270L206 252L243.5 234Z" fill="url(#cpak-gold)"/>
+    <rect x="216" y="342" width="80" height="10" rx="5" fill="#fff" fill-opacity="0.55"/>
+    <rect x="232" y="364" width="48" height="8" rx="4" fill="#fff" fill-opacity="0.22"/>
+  </g>
+
 </svg>

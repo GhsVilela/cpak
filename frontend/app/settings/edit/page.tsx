@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../../services/apiClient';
 import TrophyBackupImportSection from '../../../components/TrophyBackupImportSection';
+import { ChevronLeftIcon, PlatformMark } from '../../../components/icons';
 
 interface Profile {
   _id: string;
@@ -14,6 +15,10 @@ interface Profile {
     steamApiKey?: string;
     steamApiKeyConfigured?: boolean;
   };
+}
+
+interface PageProps {
+  params: Promise<{ id: string }>;
 }
 
 type CardStatus = { type: 'success' | 'error'; message: string } | null;
@@ -52,12 +57,6 @@ function EditProfilePageContent() {
   }, [id]);
 
   const loadProfile = async () => {
-    if (!id) {
-      setError('Profile not found');
-      setLoading(false);
-      return;
-    }
-
     setLoading(true);
     setError('');
 
@@ -183,17 +182,19 @@ function EditProfilePageContent() {
   const isNpssoTokenEntered = npssoToken.trim().length > 0;
 
   if (loading) {
-    return <div className="text-center py-12">Loading profile...</div>;
+    return (
+      <div className="mx-auto flex max-w-5xl items-center gap-3 py-12 text-sm text-ink-muted">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-white/40" />
+        Loading profile...
+      </div>
+    );
   }
 
   if (!profile) {
     return (
-      <div className="text-center py-12">
-        <p className="text-red-400 mb-4">Profile not found</p>
-        <button
-          onClick={() => router.push(returnTo)}
-          className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded font-medium transition"
-        >
+      <div className="panel mx-auto max-w-5xl px-6 py-12 text-center">
+        <p className="mb-4 text-sm text-rose-300">Profile not found</p>
+        <button onClick={() => router.push(returnTo)} className="btn btn-secondary">
           Back
         </button>
       </div>
@@ -201,33 +202,41 @@ function EditProfilePageContent() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <div className="mb-6">
-        <button
-          onClick={() => router.push(returnTo)}
-          className="text-gray-400 hover:text-white mb-4 flex items-center gap-2"
-        >
-          ← Back
-        </button>
-        <h1 className="text-3xl font-bold">Edit Profile</h1>
-        <p className="text-gray-400 mt-2">
-          {platformNames[profile.platform]} • {profile.profileId}
-        </p>
-      </div>
+    <div data-platform={profile.platform} className="mx-auto max-w-5xl pb-4">
+      <button
+        onClick={() => router.push(returnTo)}
+        className="group mb-5 inline-flex items-center gap-1.5 rounded-lg py-1 text-[13px] font-semibold text-ink-muted transition hover:text-ink"
+      >
+        <ChevronLeftIcon className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+        Back
+      </button>
+
+      <header className="mb-6 flex items-center gap-3.5">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/[0.075] bg-page-accent text-page-accent">
+          <PlatformMark platform={profile.platform} className="h-6 w-6" />
+        </span>
+        <div className="min-w-0">
+          <p className="eyebrow mb-1">{platformNames[profile.platform]} profile</p>
+          <h1 className="page-title">Edit Profile</h1>
+          <p className="mt-1 truncate text-[13px] text-ink-muted">
+            {profile.displayName} · {profile.profileId}
+          </p>
+        </div>
+      </header>
 
       {error && (
-        <div className="bg-red-900/20 border border-red-500 text-red-400 px-4 py-2 rounded mb-4">
+        <div role="alert" className="notice notice-danger mb-4">
           {error}
         </div>
       )}
 
       {/* Profile Data */}
-      <div className="bg-gray-900 rounded-lg p-6 mb-6">
-        <h2 className="text-xl font-semibold mb-4">Profile Data</h2>
+      <div className="panel mb-5 p-5 sm:p-6">
+        <h2 className="section-title mb-4 text-lg">Profile Data</h2>
 
         <form onSubmit={handleSaveDisplayName} className="space-y-4">
           <div>
-            <label htmlFor="displayName" className="block text-sm font-medium mb-2">
+            <label htmlFor="displayName" className="field-label">
               Display Name
             </label>
             <input
@@ -238,7 +247,7 @@ function EditProfilePageContent() {
                 setDisplayName(e.target.value);
                 setDisplayNameStatus(null);
               }}
-              className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="field"
               placeholder="Enter display name"
               required
             />
@@ -246,10 +255,10 @@ function EditProfilePageContent() {
 
           {displayNameStatus && (
             <div
-              className={`px-4 py-2 rounded text-sm ${
+              className={`px-4 py-3 rounded-xl text-[13px] ${
                 displayNameStatus.type === 'success'
-                  ? 'bg-green-900/20 border border-green-500 text-green-400'
-                  : 'bg-red-900/20 border border-red-500 text-red-400'
+                  ? 'notice notice-accent text-emerald-400'
+                  : 'notice notice-danger text-rose-300'
               }`}
             >
               {displayNameStatus.message}
@@ -259,7 +268,7 @@ function EditProfilePageContent() {
           <button
             type="submit"
             disabled={savingDisplayName || !isDisplayNameChanged}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition"
+            className="btn btn-primary"
           >
             {savingDisplayName ? 'Saving...' : 'Save Profile Data'}
           </button>
@@ -268,14 +277,14 @@ function EditProfilePageContent() {
 
       {/* Token */}
       {(profile.platform === 'steam' || profile.platform === 'playstation') && (
-        <div className="bg-gray-900 rounded-lg p-6 mb-6">
-          <h2 className="text-xl font-semibold mb-4">Token</h2>
+        <div className="panel mb-5 p-5 sm:p-6">
+          <h2 className="section-title mb-4 text-lg">Token</h2>
 
           {/* Steam API Key */}
           {profile.platform === 'steam' && (
             <form onSubmit={handleSaveApiKey} className="space-y-4">
               <div>
-                <label htmlFor="apiKey" className="block text-sm font-medium mb-2">
+                <label htmlFor="apiKey" className="field-label">
                   Steam API Key
                 </label>
                 <div className="relative">
@@ -288,11 +297,11 @@ function EditProfilePageContent() {
                       setApiKeyStatus(null);
                     }}
                     placeholder={profile.credentials?.steamApiKeyConfigured ? "Enter new API key" : "Steam API key"}
-                    className="w-full px-4 py-2 pr-24 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="field !pr-12"
                   />
                   <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
                     {profile.credentials?.steamApiKeyConfigured && !apiKey && (
-                      <div className="flex items-center gap-1 text-green-400" title="API key is configured">
+                      <div className="flex items-center gap-1 text-emerald-400" title="API key is configured">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
@@ -303,7 +312,7 @@ function EditProfilePageContent() {
                       <button
                         type="button"
                         onClick={() => setShowApiKey(!showApiKey)}
-                        className="text-gray-400 hover:text-gray-200"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-white/[0.06] hover:text-ink"
                         aria-label={showApiKey ? "Hide API key" : "Show API key"}
                       >
                         {showApiKey ? (
@@ -320,7 +329,7 @@ function EditProfilePageContent() {
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="field-hint">
                   {profile.credentials?.steamApiKeyConfigured
                     ? "Your API key is encrypted and never displayed. Leave empty to keep your existing key unchanged."
                     : "Enter your Steam API key. It will be encrypted and never displayed after saving."}
@@ -329,10 +338,10 @@ function EditProfilePageContent() {
 
               {apiKeyStatus && (
                 <div
-                  className={`px-4 py-2 rounded text-sm ${
+                  className={`px-4 py-3 rounded-xl text-[13px] ${
                     apiKeyStatus.type === 'success'
-                      ? 'bg-green-900/20 border border-green-500 text-green-400'
-                      : 'bg-red-900/20 border border-red-500 text-red-400'
+                      ? 'notice notice-accent text-emerald-400'
+                      : 'notice notice-danger text-rose-300'
                   }`}
                 >
                   {apiKeyStatus.message}
@@ -342,7 +351,7 @@ function EditProfilePageContent() {
               <button
                 type="submit"
                 disabled={savingApiKey || !isSteamApiKeyEntered}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition"
+                className="btn btn-primary"
               >
                 {savingApiKey ? 'Saving...' : 'Save Token'}
               </button>
@@ -353,7 +362,7 @@ function EditProfilePageContent() {
           {profile.platform === 'playstation' && (
             <form onSubmit={handleSaveNpsso} className="space-y-4">
               <div>
-                <label htmlFor="npssoToken" className="block text-sm font-medium mb-2">
+                <label htmlFor="npssoToken" className="field-label">
                   NPSSO Token
                 </label>
                 <div className="relative">
@@ -366,13 +375,13 @@ function EditProfilePageContent() {
                       setNpssoStatus(null);
                     }}
                     placeholder="Paste a new NPSSO token to re-authenticate"
-                    className="w-full px-4 py-2 pr-12 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="field !pr-12"
                   />
                   {npssoToken && (
                     <button
                       type="button"
                       onClick={() => setShowNpsso(!showNpsso)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200"
+                      className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-white/[0.06] hover:text-ink"
                       aria-label={showNpsso ? "Hide NPSSO token" : "Show NPSSO token"}
                     >
                       {showNpsso ? (
@@ -388,13 +397,13 @@ function EditProfilePageContent() {
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="field-hint">
                   Paste a fresh NPSSO token to re-authenticate your PlayStation account. Get one from{' '}
                   <a
                     href="https://ca.account.sony.com/api/v1/ssocookie"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-400 hover:text-blue-300"
+                    className="text-page-accent hover:text-blue-300"
                   >
                     Sony SSO Cookie
                   </a>
@@ -404,10 +413,10 @@ function EditProfilePageContent() {
 
               {npssoStatus && (
                 <div
-                  className={`px-4 py-2 rounded text-sm ${
+                  className={`px-4 py-3 rounded-xl text-[13px] ${
                     npssoStatus.type === 'success'
-                      ? 'bg-green-900/20 border border-green-500 text-green-400'
-                      : 'bg-red-900/20 border border-red-500 text-red-400'
+                      ? 'notice notice-accent text-emerald-400'
+                      : 'notice notice-danger text-rose-300'
                   }`}
                 >
                   {npssoStatus.message}
@@ -417,7 +426,7 @@ function EditProfilePageContent() {
               <button
                 type="submit"
                 disabled={savingNpsso || !isNpssoTokenEntered}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition"
+                className="btn btn-primary"
               >
                 {savingNpsso ? 'Saving...' : 'Save Token'}
               </button>
@@ -428,9 +437,9 @@ function EditProfilePageContent() {
 
       {/* Import Backup */}
       {profile.platform === 'playstation' && (
-        <div className="bg-gray-900 rounded-lg p-6 mb-6">
-          <h2 className="text-xl font-semibold mb-2">Import Backup</h2>
-          <p className="text-sm text-gray-400 mb-4">
+        <div className="panel mb-5 p-5 sm:p-6">
+          <h2 className="section-title mb-2 text-lg">Import Backup</h2>
+          <p className="mb-4 text-[13px] leading-relaxed text-ink-muted">
             Add trophies for games that are not returned by the PlayStation API by importing a PS5
             trophy backup. Games that are already tracked are never overwritten.
           </p>
@@ -447,7 +456,7 @@ function EditProfilePageContent() {
 
 export default function EditProfilePage() {
   return (
-    <Suspense fallback={<div className="animate-pulse text-gray-500">Loading profile...</div>}>
+    <Suspense fallback={<div className="p-8 text-center text-sm text-ink-subtle">Loading...</div>}>
       <EditProfilePageContent />
     </Suspense>
   );

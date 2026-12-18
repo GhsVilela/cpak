@@ -1,8 +1,10 @@
 'use client';
 
+import type { CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import TrophyCounts from './TrophyCounts';
 import { getCurrentListReturnTo } from '../lib/navigation';
+import { EllipsisIcon, EyeIcon, EyeOffIcon, PencilIcon } from './icons';
 
 interface GameListItemProps {
   game: {
@@ -22,15 +24,10 @@ interface GameListItemProps {
     trophySilver?: number;
     trophyGold?: number;
     trophyPlatinum?: number;
-    /** PlayStation: true when the game defines a Platinum trophy. */
     hasPlatinum?: boolean;
-    /** Xbox: true when the game's Mythic achievement has been earned. */
     isMythic?: boolean;
-    /** True when achievements/trophies are split into base-game and DLC sets. */
     hasAchievementGroups?: boolean;
-    /** Steam: number of achievements in the base-game set. */
     baseGameAchievementsTotal?: number;
-    /** Steam: number of base-game achievements unlocked. */
     baseGameAchievementsUnlocked?: number;
     isHidden?: boolean;
   };
@@ -39,9 +36,16 @@ interface GameListItemProps {
   onActions?: () => void;
 }
 
+function platformAccent(platform: string) {
+  if (platform === 'xbox') return 'var(--xbox-accent)';
+  if (platform === 'playstation') return 'var(--playstation-accent)';
+  return 'var(--steam-accent)';
+}
+
 export default function GameListItem({ game, onEdit, onHide, onActions }: GameListItemProps) {
   const router = useRouter();
   const displayTitle = game.customTitle || game.title;
+  const accent = platformAccent(game.platform);
   const hasTrophyCounts =
     game.hasPlatinum === true ||
     game.trophyPlatinum != null ||
@@ -56,21 +60,13 @@ export default function GameListItem({ game, onEdit, onHide, onActions }: GameLi
     router.push(`/${game.platform}/game?${params.toString()}`);
   };
 
-  const getCompletionColor = (percent: number) => {
-    if (percent === 100) return 'text-green-400';
-    if (percent >= 75) return 'text-blue-400';
-    if (percent >= 50) return 'text-yellow-400';
-    if (percent >= 25) return 'text-orange-400';
-    return 'text-gray-400';
-  };
-
   const renderPlatformStats = () => {
     if (game.platform === 'xbox' && game.maxGamerscore !== undefined && game.maxGamerscore > 0) {
       return (
-        <span className="flex flex-col items-start gap-1 text-gray-400 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-          <span>{game.achievementsUnlocked} / {game.achievementsTotal}</span>
-          <span className="hidden text-gray-600 sm:inline">•</span>
-          <span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-subtle">
+          <span className="tabular">{game.achievementsUnlocked} / {game.achievementsTotal}</span>
+          <span className="text-white/20">•</span>
+          <span className="tabular">
             {(game.currentGamerscore ?? 0).toLocaleString()}&thinsp;/&thinsp;{game.maxGamerscore.toLocaleString()} G
           </span>
         </span>
@@ -78,22 +74,22 @@ export default function GameListItem({ game, onEdit, onHide, onActions }: GameLi
     }
     if (game.platform === 'playstation' && hasTrophyCounts) {
       return (
-        <span className="flex flex-col items-start gap-1 text-gray-400 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-          <span>{game.achievementsUnlocked} / {game.achievementsTotal}</span>
-          <span className="hidden text-gray-600 sm:inline">•</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-subtle">
+          <span className="tabular">{game.achievementsUnlocked} / {game.achievementsTotal}</span>
+          <span className="text-white/20">•</span>
           <TrophyCounts
             platinum={game.trophyPlatinum}
             gold={game.trophyGold}
             silver={game.trophySilver}
             bronze={game.trophyBronze}
             showPlatinum={game.hasPlatinum === true}
-            className="text-gray-400 text-sm"
+            className="text-xs text-ink-muted"
           />
         </span>
       );
     }
     return (
-      <span className="text-gray-400 text-sm">
+      <span className="tabular text-xs text-ink-subtle">
         {game.achievementsUnlocked} / {game.achievementsTotal}
       </span>
     );
@@ -102,91 +98,83 @@ export default function GameListItem({ game, onEdit, onHide, onActions }: GameLi
   return (
     <div
       onClick={handleClick}
-      className="group flex items-center gap-x-4 p-3 bg-gray-800 rounded-lg cursor-pointer transition-all duration-200 hover:bg-gray-700 hover:shadow-md"
+      style={{ '--platform-accent': accent } as CSSProperties}
+      className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-white/[0.055] bg-white/[0.028] p-2.5 transition-colors hover:border-white/[0.11] hover:bg-white/[0.055] sm:gap-4 sm:p-3"
     >
-      {/* Icon */}
-      <div className="w-16 h-16 flex-shrink-0 rounded-md overflow-hidden bg-gray-900">
+      <div className="h-12 w-12 flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0f16] sm:h-14 sm:w-14">
         {game.iconImagePath ? (
           <img
             src={`/api/icons/${game.iconImagePath}`}
             alt={displayTitle}
-            className="w-full h-full object-cover"
+            className="h-full w-full object-cover"
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-500 text-xl font-bold">
+          <div
+            className="flex h-full w-full items-center justify-center text-lg font-[700]"
+            style={{ color: accent, backgroundColor: 'rgba(255,255,255,0.035)' }}
+          >
             {displayTitle.charAt(0).toUpperCase()}
           </div>
         )}
       </div>
 
-      {/* Title & Stats */}
-      <div className="flex-1 min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <h3 className="min-w-0 truncate font-medium text-sm sm:text-base">{displayTitle}</h3>
-        </div>
-        <div className="flex min-w-0 items-center gap-3 mt-1">
+      <div className="min-w-0 flex-1">
+        <h3 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink sm:text-sm">
+          {displayTitle}
+        </h3>
+        <div className="mt-1 flex min-w-0 items-center gap-3">
           {renderPlatformStats()}
         </div>
       </div>
 
-      {/* Completion */}
-      <div className="flex flex-shrink-0 items-center justify-end gap-3">
+      <div className="flex flex-shrink-0 items-center justify-end gap-1.5 sm:gap-2.5">
         {onHide && (
           <button
             onClick={(e) => { e.stopPropagation(); onHide(); }}
-            className="hidden md:inline-flex text-gray-500 hover:text-white p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+            className="hidden h-8 w-8 items-center justify-center rounded-full text-ink-subtle opacity-0 transition hover:bg-white/[0.07] hover:text-ink group-hover:opacity-100 focus-visible:opacity-100 md:inline-flex"
             aria-label={game.isHidden ? 'Unhide game' : 'Hide game'}
             title={game.isHidden ? 'Unhide game' : 'Hide game'}
           >
-            {game.isHidden ? (
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-              </svg>
-            ) : (
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" />
-              </svg>
-            )}
+            {game.isHidden ? <EyeIcon className="h-4 w-4" /> : <EyeOffIcon className="h-4 w-4" />}
           </button>
         )}
         {onEdit && (
           <button
             onClick={(e) => { e.stopPropagation(); onEdit(); }}
-            className="hidden md:inline-flex text-gray-500 hover:text-white p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+            className="hidden h-8 w-8 items-center justify-center rounded-full text-ink-subtle opacity-0 transition hover:bg-white/[0.07] hover:text-ink group-hover:opacity-100 focus-visible:opacity-100 md:inline-flex"
             aria-label="Edit game"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-            </svg>
+            <PencilIcon className="h-4 w-4" />
           </button>
         )}
-        <div className="w-24 h-2 bg-gray-700 rounded-full overflow-hidden hidden sm:block">
+
+        <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-white/10 sm:block">
           <div
             className="h-full rounded-full transition-all duration-300"
             style={{
               width: `${game.completionPercent}%`,
-              backgroundColor: game.completionPercent === 100 ? '#22c55e' : '#6366f1',
+              backgroundColor: game.completionPercent === 100 ? 'var(--success)' : accent,
             }}
           />
         </div>
-        <span className={`font-semibold text-sm ${getCompletionColor(game.completionPercent)}`}>
+        <span
+          className={`tabular w-10 text-right text-sm font-semibold ${
+            game.completionPercent === 100 ? 'text-emerald-300' : 'text-ink'
+          }`}
+        >
           {game.completionPercent}%
         </span>
+
         {onActions && (
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onActions(); }}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-700 hover:text-white active:bg-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 md:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none md:hidden"
             aria-label={`Game options for ${displayTitle}`}
             aria-haspopup="dialog"
           >
-            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="5" r="2" />
-              <circle cx="12" cy="12" r="2" />
-              <circle cx="12" cy="19" r="2" />
-            </svg>
+            <EllipsisIcon className="h-4 w-4" />
           </button>
         )}
       </div>

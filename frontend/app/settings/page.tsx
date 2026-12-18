@@ -9,6 +9,7 @@ import Toast from '../../components/Toast';
 import BackupProgressModal from '../../components/BackupProgressModal';
 import RestoreProgressModal from '../../components/RestoreProgressModal';
 import { ProgressPayload } from '../../components/ProgressIndicator';
+import { PlusIcon, UploadIcon } from '../../components/icons';
 
 interface Profile {
   _id: string;
@@ -786,30 +787,42 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">Settings</h1>
-        <button
-          onClick={handleAddProfile}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded font-medium transition"
-        >
-          + Add Profile
+    <div data-platform="neutral" className="mx-auto max-w-5xl pb-4">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow mb-1 text-[#b7c4da]">Configuration</p>
+          <h1 className="page-title">Settings</h1>
+          <p className="mt-2 max-w-lg text-sm leading-relaxed text-ink-muted">
+            Connect your profiles, artwork providers and syncing schedule.
+          </p>
+        </div>
+        <button onClick={handleAddProfile} className="btn btn-primary">
+          <PlusIcon className="h-4 w-4" />
+          Add Profile
         </button>
-      </div>
+      </header>
 
-      {loading && <p>Loading profiles...</p>}
+      {loading && (
+        <div className="panel mb-5 flex items-center gap-3 p-4 text-sm text-ink-muted">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-page-accent" />
+          Loading profiles...
+        </div>
+      )}
 
       {/* Image Providers */}
-      <div className="bg-gray-900 rounded-lg p-6 mb-6">
-        <h2 className="text-xl font-semibold mb-4">Image Providers</h2>
+      <div className="panel mb-5 p-5 sm:p-6">
+        <div className="mb-5 border-b border-white/[0.06] pb-4">
+          <h2 className="section-title text-lg">Image Providers</h2>
+          <p className="mt-1 text-[13px] text-ink-muted">Optional artwork sources used when platform images are missing.</p>
+        </div>
         
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="field-label">
               SteamGridDB API Key
-              <span className="text-gray-400 font-normal ml-2">(Optional)</span>
+              <span className="text-ink-muted font-normal ml-2">(Optional)</span>
             </label>
-            <p className="text-sm text-gray-400 mb-2">
+            <p className="mb-2 text-[13px] leading-relaxed text-ink-muted">
               SteamGridDB provides game cover images as a fallback when Steam CDN images are unavailable.
             </p>
             <div className="relative">
@@ -818,11 +831,11 @@ export default function SettingsPage() {
                 value={settings.steamgrid_api_key || ''}
                 onChange={(e) => handleSettingChange('steamgrid_api_key', e.target.value)}
                 placeholder={configured.steamgrid_api_key ? "Enter new API key" : "SteamGridDB API key"}
-                className="w-full px-4 py-2 pr-24 bg-gray-900 border border-gray-600 rounded focus:outline-none focus:border-blue-500"
+                className="field pr-24"
               />
               <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
                 {configured.steamgrid_api_key && !settings.steamgrid_api_key && (
-                  <div className="flex items-center gap-1 text-green-400" title="API key is configured">
+                  <div className="flex items-center gap-1 text-emerald-400" title="API key is configured">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
@@ -833,7 +846,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => setShowSteamGridApiKey(!showSteamGridApiKey)}
-                    className="text-gray-400 hover:text-gray-200"
+                    className="text-ink-muted hover:text-ink"
                     aria-label={showSteamGridApiKey ? "Hide API key" : "Show API key"}
                   >
                     {showSteamGridApiKey ? (
@@ -850,13 +863,13 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="field-hint">
               Get your free API key from{' '}
               <a 
                 href="https://www.steamgriddb.com/profile/preferences/api" 
                 target="_blank" 
                 rel="noopener noreferrer"
-                className="text-blue-400 hover:underline"
+                className="text-page-accent hover:underline"
               >
                 steamgriddb.com
               </a>
@@ -864,12 +877,12 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <div className="border-t border-gray-700 pt-4 mt-4">
-            <label className="block text-sm font-medium mb-2">
+          <div className="mt-5 border-t border-white/[0.06] pt-5">
+            <label className="field-label">
               IGDB API Credentials
-              <span className="text-gray-400 font-normal ml-2">(Optional)</span>
+              <span className="text-ink-muted font-normal ml-2">(Optional)</span>
             </label>
-            <p className="text-sm text-gray-400 mb-2">
+            <p className="mb-2 text-[13px] leading-relaxed text-ink-muted">
               IGDB provides game cover art and artwork as an additional fallback. Requires a free Twitch application (Client ID + Client Secret).
             </p>
             <div className="space-y-3">
@@ -879,7 +892,7 @@ export default function SettingsPage() {
                   value={settings.igdb_client_id || ''}
                   onChange={(e) => handleSettingChange('igdb_client_id', e.target.value)}
                   placeholder="IGDB Client ID"
-                  className="w-full px-4 py-2 bg-gray-900 border border-gray-600 rounded focus:outline-none focus:border-blue-500"
+                  className="field"
                 />
               </div>
               <div className="relative">
@@ -888,11 +901,11 @@ export default function SettingsPage() {
                   value={settings.igdb_client_secret || ''}
                   onChange={(e) => handleSettingChange('igdb_client_secret', e.target.value)}
                   placeholder={configured.igdb_client_secret ? "Enter new Client Secret" : "IGDB Client Secret"}
-                  className="w-full px-4 py-2 pr-24 bg-gray-900 border border-gray-600 rounded focus:outline-none focus:border-blue-500"
+                  className="field pr-24"
                 />
                 <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
                   {configured.igdb_client_secret && !settings.igdb_client_secret && (
-                    <div className="flex items-center gap-1 text-green-400" title="Client Secret is configured">
+                    <div className="flex items-center gap-1 text-emerald-400" title="Client Secret is configured">
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                       </svg>
@@ -903,7 +916,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setShowIgdbClientSecret(!showIgdbClientSecret)}
-                      className="text-gray-400 hover:text-gray-200"
+                      className="text-ink-muted hover:text-ink"
                       aria-label={showIgdbClientSecret ? "Hide Client Secret" : "Show Client Secret"}
                     >
                       {showIgdbClientSecret ? (
@@ -921,13 +934,13 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="field-hint">
               Register a free Twitch application at{' '}
               <a 
                 href="https://dev.twitch.tv/console/apps" 
                 target="_blank" 
                 rel="noopener noreferrer"
-                className="text-blue-400 hover:underline"
+                className="text-page-accent hover:underline"
               >
                 dev.twitch.tv
               </a>
@@ -937,7 +950,7 @@ export default function SettingsPage() {
 
           <button
             onClick={handleImageProvidersSettingsSave}
-            className="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded font-medium transition"
+            className="btn btn-primary"
           >
             Save Image Settings
           </button>
@@ -958,9 +971,9 @@ export default function SettingsPage() {
       </div>
 
       {/* Xbox OAuth Settings */}
-      <div className="bg-gray-900 rounded-lg p-6 mb-6">
+      <div className="panel mb-5 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-4 mb-1">
-          <h2 className="text-xl font-semibold">Xbox OAuth Settings</h2>
+          <h2 className="section-title text-lg">Xbox OAuth Settings</h2>
           <a
             href="/xbox-guide"
             className="flex items-center gap-1.5 text-xs text-[var(--xbox-accent)] hover:underline whitespace-nowrap mt-1"
@@ -971,9 +984,9 @@ export default function SettingsPage() {
             Setup Guide
           </a>
         </div>
-        <p className="text-sm text-gray-400 mb-3">
-          Configure your Entra app registration to enable Xbox sign-in. You need a free Azure account and an app
-          registered at{' '}
+        <p className="text-[13px] leading-relaxed text-ink-muted mb-4">
+          Configure your Entra app registration to enable Xbox sign-in.
+          You need a free Azure account and an app registered at{' '}
           <a
             href="https://entra.microsoft.com"
             target="_blank"
@@ -985,13 +998,13 @@ export default function SettingsPage() {
           . See the <a href="/xbox-guide" className="text-[var(--xbox-accent)] hover:underline">Setup Guide</a> for step-by-step instructions.
         </p>
 
-        <div className="bg-gray-800/70 border border-gray-700 rounded p-3 mb-4 text-xs text-gray-400 space-y-1">
+        <div className="mb-4 space-y-1 rounded-xl border border-white/[0.06] bg-white/[0.022] p-3.5 text-xs text-ink-muted">
           <p>
-            <strong className="text-gray-200">Device-code sign-in:</strong> only the Client ID is required. Enable
-            <strong> Allow public client flows</strong> in the app registration. No secret or redirect URI is needed.
+            <strong className="text-ink">Device-code sign-in:</strong> only the Client ID is required. Enable
+            <strong className="text-ink"> Allow public client flows</strong> in the app registration. No secret or redirect URI is needed.
           </p>
           <p>
-            <strong className="text-gray-200">Redirect flow:</strong> fill in the Client Secret and Redirect URI.
+            <strong className="text-ink">Redirect flow:</strong> fill in the Client Secret and Redirect URI.
             The setup page automatically prefers the redirect flow when both are configured.
           </p>
         </div>
@@ -999,7 +1012,7 @@ export default function SettingsPage() {
         <div className="space-y-4">
           {/* Client ID */}
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="field-label">
               Application (Client) ID
             </label>
             <input
@@ -1007,13 +1020,13 @@ export default function SettingsPage() {
               value={settings.xbox_client_id || ''}
               onChange={(e) => handleSettingChange('xbox_client_id', e.target.value)}
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:border-[var(--xbox-accent)]"
+              className="field"
             />
           </div>
 
           {/* Client Secret */}
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="field-label">
               Client Secret
             </label>
             <div className="relative">
@@ -1022,11 +1035,11 @@ export default function SettingsPage() {
                 value={settings.xbox_client_secret || ''}
                 onChange={(e) => handleSettingChange('xbox_client_secret', e.target.value)}
                 placeholder={configured.xbox_client_secret ? 'Enter new secret to replace' : 'Client secret value'}
-                className="w-full px-4 py-2 pr-24 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:border-[var(--xbox-accent)]"
+                className="field pr-24"
               />
               <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
                 {configured.xbox_client_secret && !settings.xbox_client_secret && (
-                  <div className="flex items-center gap-1 text-green-400" title="Client secret is configured">
+                  <div className="flex items-center gap-1 text-emerald-400" title="Client secret is configured">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
@@ -1037,7 +1050,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => setShowXboxClientSecret(!showXboxClientSecret)}
-                    className="text-gray-400 hover:text-gray-200"
+                    className="text-ink-muted hover:text-ink"
                     aria-label={showXboxClientSecret ? 'Hide secret' : 'Show secret'}
                   >
                     {showXboxClientSecret ? (
@@ -1054,14 +1067,14 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="field-hint">
               Optional for device-code sign-in. Required for the redirect flow. Stored encrypted; leave blank to keep the existing secret.
             </p>
           </div>
 
           {/* Redirect URI */}
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="field-label">
               Redirect URI
             </label>
             <input
@@ -1069,17 +1082,18 @@ export default function SettingsPage() {
               value={settings.xbox_redirect_uri || ''}
               onChange={(e) => handleSettingChange('xbox_redirect_uri', e.target.value)}
               placeholder="http://localhost:8000/api/auth/xbox/callback"
-              className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded focus:outline-none focus:border-[var(--xbox-accent)]"
+              className="field"
             />
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="field-hint">
               Only needed for the redirect flow. It must exactly match the redirect URI registered in your Entra app.
               Device-code sign-in does not use a redirect URI.
+              For local use: <code className="break-all rounded bg-white/[0.035] px-1 py-0.5 [overflow-wrap:anywhere]">http://localhost:8000/api/auth/xbox/callback</code>
             </p>
           </div>
 
           <button
             onClick={handleXboxSettingsSave}
-            className="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded font-medium transition"
+            className="btn btn-primary"
           >
             Save Xbox Settings
           </button>
@@ -1087,16 +1101,17 @@ export default function SettingsPage() {
       </div>
 
       {/* Backup & Restore Section */}
-      <div className="bg-gray-900 rounded-lg p-6 mb-6">
-        <div className="mb-4">
-          <h2 className="text-xl font-semibold">Backup & Restore</h2>
+      <div className="panel mb-5 p-5 sm:p-6">
+        <div className="mb-5 border-b border-white/[0.06] pb-4">
+          <h2 className="section-title text-lg">Backup & Restore</h2>
+          <p className="mt-1 text-[13px] text-ink-muted">Keep a portable copy of your profiles, games and artwork.</p>
         </div>
         
-        <div className="space-y-4">
+        <div className="grid gap-4 md:grid-cols-2">
           {/* Backup Section */}
-          <div>
-            <h3 className="text-sm font-medium mb-2">Backup</h3>
-            <p className="text-sm text-gray-400 mb-3">
+          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.022] p-4 sm:p-5">
+            <h3 className="mb-1.5 text-sm font-semibold text-ink">Backup</h3>
+            <p className="text-[13px] leading-relaxed text-ink-muted mb-3">
               Create a complete backup including all data (profiles, games, achievements, settings) and images.
             </p>
             
@@ -1104,20 +1119,20 @@ export default function SettingsPage() {
             {backupStatus?.current && (
               <div className="mb-3 p-3 bg-blue-900/20 border border-blue-500/30 rounded">
                 <div className="flex items-center justify-between text-sm mb-2">
-                  <span className="text-blue-400 font-medium">{backupStatus.current.message}</span>
-                  <span className="text-blue-400 font-bold">{backupStatus.current.progress}%</span>
+                  <span className="text-page-accent font-medium">{backupStatus.current.message}</span>
+                  <span className="text-page-accent font-bold">{backupStatus.current.progress}%</span>
                 </div>
-                <div className="w-full bg-gray-700 rounded-full h-2">
+                <div className="w-full bg-white/[0.06] rounded-full h-2">
                   <div 
-                    className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+                    className="progress-fill h-2"
                     style={{ width: `${backupStatus.current.progress}%` }}
                   ></div>
                 </div>
                 <div className="flex items-center justify-between mt-2">
-                  <p className="text-xs text-gray-400">Backup is running in the background. You can check back later.</p>
+                  <p className="text-xs text-ink-subtle">Backup is running in the background. You can check back later.</p>
                   <button
                     onClick={handleCancelBackup}
-                    className="px-3 py-1 bg-red-600 hover:bg-red-700 rounded text-sm font-medium transition flex items-center gap-1"
+                    className="btn btn-danger btn-sm"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -1131,14 +1146,14 @@ export default function SettingsPage() {
             {/* Ready to download */}
             {backupStatus?.ready && !backupStatus?.current && (
               <div className="mb-3">
-                <div className="flex items-center gap-2 text-sm text-green-400 mb-2">
+                <div className="flex items-center gap-2 text-sm text-emerald-400 mb-2">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   <span className="font-medium">Backup ready for download</span>
                 </div>
                 {backupStatus.lastCompleted && (
-                  <p className="text-xs text-gray-400 mb-3">
+                  <p className="text-xs text-ink-subtle mb-3">
                     Created: {formatRelativeTime(backupStatus.lastCompleted.completedAt)}
                     {backupStatus.lastCompleted.downloadedAt && (
                       <span> • Downloaded: {formatRelativeTime(backupStatus.lastCompleted.downloadedAt)}</span>
@@ -1148,7 +1163,7 @@ export default function SettingsPage() {
                 <button
                   onClick={handleDownloadBackup}
                   disabled={!!restoreStatus?.current || anySyncInProgress}
-                  className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition flex items-center gap-2"
+                  className="btn btn-primary"
                   title={anySyncInProgress ? 'Download disabled during sync operations' : ''}
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
@@ -1161,7 +1176,7 @@ export default function SettingsPage() {
             
             {/* Last download info (no backup ready) */}
             {!backupStatus?.ready && !backupStatus?.current && backupStatus?.lastCompleted?.downloadedAt && (
-              <p className="text-xs text-gray-400 mb-3">
+              <p className="text-xs text-ink-subtle mb-3">
                 Last backup downloaded: {formatRelativeTime(backupStatus.lastCompleted.downloadedAt)}
               </p>
             )}
@@ -1171,7 +1186,7 @@ export default function SettingsPage() {
               <button
                 onClick={handleCreateBackup}
                 disabled={!!backupStatus?.current || !!restoreStatus?.current || anySyncInProgress}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition flex items-center gap-2"
+                className="btn btn-primary"
                 title={anySyncInProgress ? 'Backup disabled during sync operations' : ''}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
@@ -1183,9 +1198,9 @@ export default function SettingsPage() {
           </div>
 
           {/* Restore Section */}
-          <div className="border-t border-gray-700 pt-4">
-            <h3 className="text-sm font-medium mb-2">Restore</h3>
-            <p className="text-sm text-gray-400 mb-3">
+          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.022] p-4 sm:p-5">
+            <h3 className="mb-1.5 text-sm font-semibold text-ink">Restore</h3>
+            <p className="text-[13px] leading-relaxed text-ink-muted mb-3">
               Upload a backup file to restore all data and images. This will merge with existing data.
             </p>
             
@@ -1196,17 +1211,17 @@ export default function SettingsPage() {
                   <span className="text-orange-400 font-medium">{restoreStatus.current.message}</span>
                   <span className="text-orange-400 font-bold">{restoreStatus.current.progress}%</span>
                 </div>
-                <div className="w-full bg-gray-700 rounded-full h-2">
+                <div className="w-full bg-white/[0.06] rounded-full h-2">
                   <div 
-                    className="bg-orange-600 h-2 rounded-full transition-all duration-300"
+                    className="h-2 rounded-full bg-amber-400 transition-all duration-300"
                     style={{ width: `${restoreStatus.current.progress}%` }}
                   ></div>
                 </div>
                 <div className="flex items-center justify-between mt-2">
-                  <p className="text-xs text-gray-400">Restore is running in the background. You can check back later.</p>
+                  <p className="text-xs text-ink-subtle">Restore is running in the background. You can check back later.</p>
                   <button
                     onClick={handleCancelRestore}
-                    className="px-3 py-1 bg-red-600 hover:bg-red-700 rounded text-sm font-medium transition flex items-center gap-1"
+                    className="btn btn-danger btn-sm"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -1220,14 +1235,14 @@ export default function SettingsPage() {
             {/* Last restore info */}
             {restoreStatus?.lastCompleted && !restoreStatus?.current && (
               <div className="mb-3 text-sm">
-                <div className="flex items-center gap-2 text-green-400 mb-1">
+                <div className="flex items-center gap-2 text-emerald-400 mb-1">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   <span className="font-medium">Last restore: {formatRelativeTime(restoreStatus.lastCompleted.completedAt)}</span>
                 </div>
                 {restoreStatus.lastCompleted.metadata && (
-                  <p className="text-xs text-gray-400 ml-7">
+                  <p className="text-xs text-ink-subtle ml-7">
                     Restored {restoreStatus.lastCompleted.metadata.settings || 0} settings, {restoreStatus.lastCompleted.metadata.profiles || 0} profiles, {restoreStatus.lastCompleted.metadata.games || 0} games, {restoreStatus.lastCompleted.metadata.achievements || 0} achievements, and {restoreStatus.lastCompleted.metadata.images || 0} images
                   </p>
                 )}
@@ -1236,11 +1251,9 @@ export default function SettingsPage() {
             
             {/* Upload button */}
             {!restoreStatus?.current && (
-              <div className="flex items-center gap-3">
-                <label className={`px-4 py-2 bg-orange-600 hover:bg-orange-700 rounded font-medium transition flex items-center gap-2 ${(backupStatus?.current || restoreStatus?.current || anySyncInProgress) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`} title={anySyncInProgress ? 'Restore disabled during sync operations' : ''}>
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
-                  </svg>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className={`btn btn-secondary ${(backupStatus?.current || restoreStatus?.current || anySyncInProgress) ? 'pointer-events-none opacity-45' : 'cursor-pointer'}`} title={anySyncInProgress ? 'Restore disabled during sync operations' : ''}>
+                  <UploadIcon className="h-4 w-4" />
                   Upload Backup File
                   <input
                     type="file"
@@ -1250,27 +1263,35 @@ export default function SettingsPage() {
                     className="hidden"
                   />
                 </label>
-                <span className="text-xs text-gray-500">.zip files only</span>
+                <span className="text-xs text-ink-subtle">.zip files only</span>
               </div>
             )}
             
-            <p className="text-xs text-yellow-500 mt-2">
-              ⚠️ Warning: Restoring a backup will merge data with existing records. Consider creating a backup first.
+            <p className="mt-3 text-xs leading-relaxed text-amber-200/75">
+              Warning: Restoring a backup will merge data with existing records. Consider creating a backup first.
             </p>
           </div>
         </div>
       </div>
 
       {/* Profiles Section */}
-      <div className="bg-gray-900 rounded-lg p-6 mb-6">
-        <h2 className="text-xl font-semibold mb-4">Profiles</h2>
+      <div className="panel mb-5 p-5 sm:p-6">
+        <div className="mb-5 flex items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+          <div>
+            <h2 className="section-title text-lg">Profiles</h2>
+            <p className="mt-1 text-[13px] text-ink-muted">Manage the accounts contributing to your library.</p>
+          </div>
+          {profiles.length > 0 && (
+            <span className="chip">{profiles.length} connected</span>
+          )}
+        </div>
 
         {!loading && profiles.length === 0 && (
           <div className="text-center py-12">
-            <p className="text-gray-400">No profiles configured.</p>
+            <p className="text-ink-muted">No profiles configured.</p>
             <button
               onClick={handleAddProfile}
-              className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded font-medium transition text-white"
+              className="btn btn-primary mt-4"
             >
               Add Your First Profile
             </button>
@@ -1281,7 +1302,7 @@ export default function SettingsPage() {
           {profiles.map((profile) => (
             <div
               key={profile._id}
-              className="bg-gray-800 rounded-lg p-6"
+              className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-4 sm:p-5"
             >
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-4">
                 <div className="flex-1 min-w-0">
@@ -1296,21 +1317,21 @@ export default function SettingsPage() {
                     >
                       {platformNames[profile.platform]}
                     </span>
-                    <h3 className="text-xl font-semibold break-words">{profile.displayName}</h3>
+                    <h3 className="section-title text-lg break-words">{profile.displayName}</h3>
                     {/* T026: Xbox re-auth badge */}
                     {profile.platform === 'xbox' &&
                       profile.credentials?.expiresAt &&
                       new Date(profile.credentials.expiresAt) < new Date() && (
                         <span
-                          className="px-2 py-0.5 rounded text-xs font-semibold bg-yellow-900/40 text-yellow-400 border border-yellow-600 whitespace-nowrap"
+                          className="px-2 py-0.5 rounded text-xs font-semibold bg-yellow-900/40 text-amber-300 border border-yellow-600 whitespace-nowrap"
                           title="Xbox token has expired. Re-connect Xbox in setup to resume syncing."
                         >
-                          ⚠️ Token expired
+                          Token expired
                         </span>
                       )}
                   </div>
-                  <p className="text-sm text-gray-400 break-all">Profile ID: {profile.profileId}</p>
-                  <p className="text-xs text-gray-500 mt-2">
+                  <p className="text-[13px] leading-relaxed text-ink-muted break-all">Profile ID: {profile.profileId}</p>
+                  <p className="text-xs text-ink-subtle mt-2">
                     Added: {new Date(profile.createdAt).toLocaleDateString()}
                   </p>
                 </div>
@@ -1319,7 +1340,7 @@ export default function SettingsPage() {
                   <button
                     onClick={() => router.push(`/settings/edit?id=${encodeURIComponent(profile._id)}`)}
                     disabled={!!backupStatus?.current || !!restoreStatus?.current || !!profileSyncStatus[profile._id]}
-                    className="px-4 py-2 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition whitespace-nowrap"
+                    className="btn btn-secondary btn-sm"
                     title={backupStatus?.current || restoreStatus?.current ? 'Cannot edit profile during backup/restore operations' : profileSyncStatus[profile._id] ? 'Cannot edit profile during sync' : ''}
                   >
                     Edit
@@ -1329,14 +1350,14 @@ export default function SettingsPage() {
                       <button
                         onClick={() => handleDelete(profile._id)}
                         disabled={!!backupStatus?.current || !!restoreStatus?.current || !!profileSyncStatus[profile._id]}
-                        className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition whitespace-nowrap"
+                        className="btn btn-danger btn-sm"
                         title={backupStatus?.current || restoreStatus?.current || profileSyncStatus[profile._id] ? 'Cannot delete profile during backup/restore or sync operations' : ''}
                       >
                         Confirm
                       </button>
                       <button
                         onClick={() => setDeleteConfirm(null)}
-                        className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded font-medium transition whitespace-nowrap"
+                        className="btn btn-secondary btn-sm"
                       >
                         Cancel
                       </button>
@@ -1345,7 +1366,7 @@ export default function SettingsPage() {
                     <button
                       onClick={() => setDeleteConfirm(profile._id)}
                       disabled={!!backupStatus?.current || !!restoreStatus?.current || !!profileSyncStatus[profile._id]}
-                      className="px-4 py-2 bg-red-900/50 hover:bg-red-900/70 disabled:bg-gray-600 disabled:cursor-not-allowed border border-red-500/50 disabled:border-gray-500 rounded font-medium transition whitespace-nowrap"
+                      className="btn btn-ghost btn-sm !text-rose-300"
                       title={backupStatus?.current || restoreStatus?.current || profileSyncStatus[profile._id] ? 'Cannot delete profile during backup/restore or sync operations' : ''}
                     >
                       Delete
