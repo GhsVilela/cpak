@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import Logo from '../../components/Logo';
 
@@ -9,6 +9,10 @@ vi.mock('next/navigation', () => ({
 }));
 
 describe('Logo', () => {
+  beforeEach(() => {
+    usePathnameMock.mockReturnValue('/');
+  });
+
   it('renders the application name', () => {
     render(<Logo />);
     expect(screen.getByText('cpak')).toBeInTheDocument();
@@ -16,11 +20,22 @@ describe('Logo', () => {
     expect(screen.getByText(/Achievement Keeper/i)).toBeInTheDocument();
   });
 
-  it('renders the new icon asset next to the wordmark', () => {
+  it('renders the new emblem icon asset next to the wordmark', () => {
     const { container } = render(<Logo />);
     const icon = container.querySelector('img');
     expect(icon).toHaveAttribute('src', '/favicon.svg');
-    expect(icon?.closest('[aria-hidden="true"]')).toBeTruthy();
+    const frame = icon?.closest('[aria-hidden="true"]');
+    expect(frame).toBeTruthy();
+    expect(frame?.className).not.toMatch(/\bborder\b|\bbg-/);
+    expect(frame?.className).toContain('h-[52px]');
+    expect(frame?.className).toContain('w-[52px]');
+  });
+
+  it('keeps the icon and wordmark but hides the tagline in compact mode', () => {
+    render(<Logo compact />);
+    expect(screen.getByText('cpak')).toBeInTheDocument();
+    expect(screen.queryByText(/Cross Platform/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link').querySelector('img')).toHaveAttribute('src', '/favicon.svg');
   });
 
   it('renders a link back to the home page', () => {

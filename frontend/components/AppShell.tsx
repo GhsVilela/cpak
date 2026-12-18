@@ -160,7 +160,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile top bar */}
       <header className="sticky top-0 z-40 border-b border-white/[0.055] bg-[#080a0f]/95 pt-safe backdrop-blur-xl lg:hidden">
-        <div className="flex h-14 items-center justify-between px-4 sm:px-6">
+        <div className="flex h-[72px] items-center justify-between px-4 sm:px-6">
           <Logo compact />
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-ink-subtle">
             {getMobileLabel(pathname)}
@@ -178,7 +178,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               'radial-gradient(760px 280px at 28% -60px, rgb(var(--platform-accent-rgb) / 0.085), transparent 72%)',
           }}
         />
-        <main className="relative mx-auto min-h-[calc(100dvh-3.5rem)] w-full max-w-[1540px] px-4 pb-28 pt-5 sm:px-6 lg:min-h-dvh lg:px-8 lg:pb-12 lg:pt-8 xl:px-10">
+        <main className="relative mx-auto min-h-[calc(100dvh-4.5rem)] w-full max-w-[1540px] px-4 pb-28 pt-5 sm:px-6 lg:min-h-dvh lg:px-8 lg:pb-12 lg:pt-8 xl:px-10">
           {children}
         </main>
       </div>

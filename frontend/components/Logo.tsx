@@ -23,13 +23,13 @@ export default function Logo({ compact = false }: { compact?: boolean }) {
       <span className="inline-flex items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-[11px] border border-white/10 bg-[#171c27] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors group-hover:border-white/20"
+          className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center"
         >
           <img
             src="/favicon.svg"
             alt=""
             draggable={false}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-contain"
           />
         </span>
         <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] leading-none tracking-[-0.045em] text-white`}>

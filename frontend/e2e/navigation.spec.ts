@@ -77,6 +77,19 @@ test.describe('routing and application shell', () => {
     await expect(header).toContainText('steam library');
     await expect(mobileNav.getByRole('link', { name: 'Steam' })).toHaveAttribute('aria-current', 'page');
 
+    const headerRowBox = await header.locator(':scope > div').boundingBox();
+    const logoLink = header.getByRole('link', { name: /Cross Platform Achievement Keeper home/i });
+    const logoBox = await logoLink.locator('img').boundingBox();
+    const wordmarkBox = await logoLink.getByText('cpak', { exact: true }).boundingBox();
+    expect(headerRowBox).not.toBeNull();
+    expect(logoBox).not.toBeNull();
+    expect(wordmarkBox).not.toBeNull();
+    const logoNameGap = wordmarkBox!.x - (logoBox!.x + logoBox!.width);
+    const topGap = logoBox!.y - headerRowBox!.y;
+    const bottomGap = headerRowBox!.y + headerRowBox!.height - (logoBox!.y + logoBox!.height);
+    expect(Math.abs(topGap - logoNameGap)).toBeLessThan(1.5);
+    expect(Math.abs(bottomGap - logoNameGap)).toBeLessThan(1.5);
+
     await mobileNav.getByRole('link', { name: 'PlayStation' }).click();
     await expect(page).toHaveURL(/\/playstation\/?(?:\?.*)?$/);
     await expect(header).toContainText('playstation library');
@@ -95,12 +108,14 @@ test.describe('routing and application shell', () => {
     await expect(header).toContainText('Edit profile');
   });
 
-  test('branding uses the new icon and full single-line application name', async ({ page }) => {
+  test('branding shows the emblem icon beside the wordmark and full application name', async ({ page }) => {
     await page.goto('/steam/?profileId=steam-1');
     const sidebar = page.locator('aside');
     const logoLink = sidebar.getByRole('link', { name: /Cross Platform Achievement Keeper home/i });
     await expect(logoLink).toBeVisible();
+    await expect(logoLink.locator('img')).toHaveCount(1);
     await expect(logoLink.locator('img')).toHaveAttribute('src', '/favicon.svg');
+    await expect(logoLink.getByText('cpak', { exact: true })).toBeVisible();
     const tagline = logoLink.getByText('Cross Platform Achievement Keeper', { exact: true });
     await expect(tagline).toBeVisible();
     const box = await tagline.boundingBox();
