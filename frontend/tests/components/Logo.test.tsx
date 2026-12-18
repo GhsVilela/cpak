@@ -15,7 +15,10 @@ describe('Logo', () => {
 
   it('renders the application name', () => {
     render(<Logo />);
-    expect(screen.getByText('cpak')).toBeInTheDocument();
+    const wordmark = screen.getByText('CPAK');
+    expect(wordmark).toBeInTheDocument();
+    expect(wordmark.className).toContain('tracking-[0.02em]');
+    expect(wordmark.className).not.toContain('tracking-[-');
     expect(screen.getByText(/Cross Platform/i)).toBeInTheDocument();
     expect(screen.getByText(/Achievement Keeper/i)).toBeInTheDocument();
   });
@@ -27,15 +30,19 @@ describe('Logo', () => {
     const frame = icon?.closest('[aria-hidden="true"]');
     expect(frame).toBeTruthy();
     expect(frame?.className).not.toMatch(/\bborder\b|\bbg-/);
-    expect(frame?.className).toContain('h-[52px]');
-    expect(frame?.className).toContain('w-[52px]');
+    expect(frame?.className).toContain('h-14');
+    expect(frame?.className).toContain('w-14');
   });
 
-  it('keeps the icon and wordmark but hides the tagline in compact mode', () => {
-    render(<Logo compact />);
-    expect(screen.getByText('cpak')).toBeInTheDocument();
+  it('keeps the icon and wordmark at mobile size but hides the tagline in compact mode', () => {
+    const { container } = render(<Logo compact />);
+    expect(screen.getByText('CPAK')).toBeInTheDocument();
     expect(screen.queryByText(/Cross Platform/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('link').querySelector('img')).toHaveAttribute('src', '/favicon.svg');
+    const icon = container.querySelector('img');
+    expect(icon).toHaveAttribute('src', '/favicon.svg');
+    const frame = icon?.closest('[aria-hidden="true"]');
+    expect(frame?.className).toContain('h-11');
+    expect(frame?.className).toContain('w-11');
   });
 
   it('renders a link back to the home page', () => {

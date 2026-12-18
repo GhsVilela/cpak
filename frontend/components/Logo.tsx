@@ -18,12 +18,14 @@ export default function Logo({ compact = false }: { compact?: boolean }) {
     <a
       href="/"
       className={`${groupClass} inline-flex flex-col rounded-xl outline-none`}
-      aria-label="cpak — Cross Platform Achievement Keeper home"
+      aria-label="CPAK — Cross Platform Achievement Keeper home"
     >
       <span className="inline-flex items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center"
+          className={`relative flex shrink-0 items-center justify-center ${
+            compact ? 'h-11 w-11' : 'h-14 w-14'
+          }`}
         >
           <img
             src="/favicon.svg"
@@ -32,8 +34,8 @@ export default function Logo({ compact = false }: { compact?: boolean }) {
             className="h-full w-full object-contain"
           />
         </span>
-        <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] leading-none tracking-[-0.045em] text-white`}>
-          cpak
+        <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] leading-none tracking-[0.02em] text-white`}>
+          CPAK
         </span>
       </span>
       {!compact && (
