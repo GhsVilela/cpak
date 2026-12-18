@@ -69,14 +69,16 @@ test.describe('Add Account setup flows', () => {
       { key: 'xbox_client_secret', category: 'auth', isSecret: true },
       { key: 'xbox_redirect_uri', value: 'http://localhost:8000/api/auth/xbox/callback', category: 'auth' },
     );
-    await page.route('https://login.example.test/**', (route) =>
+    await page.context().route('https://login.example.test/**', (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Mock login</body></html>' }),
     );
 
     await page.reload();
     await expect(signIn).toBeEnabled();
+    const popupPromise = page.waitForEvent('popup');
     await signIn.click();
-    await expect(page).toHaveURL(/^https:\/\/login\.example\.test\//);
+    const popup = await popupPromise;
+    await expect(popup).toHaveURL(/^https:\/\/login\.example\.test\//);
     expect(mockApi.lastRequest('GET', '/api/auth/xbox/url')?.query.redirectTo).toBe('/xbox');
   });
 

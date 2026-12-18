@@ -302,7 +302,7 @@ function SetupPageContent() {
         window.open(response.url, '_blank', 'noopener,noreferrer');
         setPendingAuth({ provider: 'xbox', state: response.state, url: response.url });
       } else {
-        setError('Xbox is not configured. Add a Client ID in Settings → Xbox OAuth Settings.');
+        setError('Xbox OAuth is not configured. Add a Client ID in Settings → Xbox OAuth Settings.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start Xbox authentication');
@@ -594,7 +594,7 @@ function SetupPageContent() {
             {xboxConfigLoaded && xboxAuthMode === 'none' && (
               <div className="notice notice-warning">
                 <div className="min-w-0">
-                  Xbox is not configured. Please go to{' '}
+                  Xbox OAuth is not configured. Please go to{' '}
                   <a href="/settings" className="font-medium underline">Settings → Xbox OAuth Settings</a>{' '}
                   and enter a <strong className="text-ink">Client ID</strong> before signing in. Device-code
                   sign-in does not need a client secret or redirect URI.
