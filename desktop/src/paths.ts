@@ -21,7 +21,7 @@ export function getDataDir(): string {
     return path.resolve(process.env.CPAK_DATA_DIR);
   }
 
-  // electron-builder sets PORTABLE_EXECUTABLE_DIR only for the portable target.
+  // Compatibility for legacy portable builds that set PORTABLE_EXECUTABLE_DIR.
   // Keeping data next to the portable executable is what users expect.
   if (process.env.PORTABLE_EXECUTABLE_DIR) {
     return path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'data');

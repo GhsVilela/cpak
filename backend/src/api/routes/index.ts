@@ -1,74 +1,94 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { systemRoutes } from './system.js';
-import { getProfiles, getProfileById, createProfile, updateProfile, deleteProfile, setDefaultProfile } from './profiles.js';
-import { triggerSync, getSyncStatus, cancelSync } from './sync.js';
-import { getGames, getGameById, updateGameTitle, uploadGameImage, deleteGameImage, toggleGameHidden } from './games.js';
-import { getAchievements } from './achievements.js';
-import { registerIconRoutes } from './icons.js';
-import { syncRunsRoutes } from './syncRuns.js';
-import { getAllSettings, getSetting, updateSetting, deleteSetting } from './settings.js';
-import { exportData, importData } from './exportImport.js';
-import { startBackup, getBackupProgress, downloadBackup, startRestore, getRestoreProgress, getRestoreJobs, getStatus, cancelBackup, cancelRestore } from './backup.js';
 import { steamAuthRoutes, xboxAuthRoutes, playstationAuthRoutes } from './auth.js';
-import { importTrophyBackup } from './trophyBackup.js';
+
+type RouteHandler = (request: FastifyRequest, reply: FastifyReply) => unknown;
+
+/**
+ * Resolve heavy route modules only when their endpoint is first requested.
+ * This keeps desktop/SQLite startup to the light core (Fastify, auth helpers)
+ * instead of eagerly loading models, adapters, archivers and Mongo modules.
+ */
+function lazyHandler(loader: () => Promise<Record<string, unknown>>, exportName: string): RouteHandler {
+  return async (request, reply) => {
+    const mod = await loader();
+    const handler = mod[exportName];
+    if (typeof handler !== 'function') {
+      throw new Error(`Route handler '${exportName}' was not found`);
+    }
+    return (handler as RouteHandler)(request, reply);
+  };
+}
+
+const profilesRoutes = () => import('./profiles.js');
+const syncRoutes = () => import('./sync.js');
+const syncRunsRoutes = () => import('./syncRuns.js');
+const gamesRoutes = () => import('./games.js');
+const achievementsRoutes = () => import('./achievements.js');
+const iconsRoutes = () => import('./icons.js');
+const settingsRoutes = () => import('./settings.js');
+const exportImportRoutes = () => import('./exportImport.js');
+const backupRoutes = () => import('./backup.js');
+const trophyBackupRoutes = () => import('./trophyBackup.js');
 
 export async function registerRoutes(fastify: FastifyInstance) {
   // Register system routes at root
   await fastify.register(systemRoutes);
 
   // Profiles API
-  fastify.get('/profiles', getProfiles);
-  fastify.get('/profiles/:id', getProfileById);
-  fastify.post('/profiles', createProfile);
-  fastify.patch('/profiles/:id', updateProfile);
-  fastify.patch('/profiles/:id/default', setDefaultProfile);
-  fastify.delete('/profiles/:id', deleteProfile);
+  fastify.get('/profiles', lazyHandler(profilesRoutes, 'getProfiles'));
+  fastify.get('/profiles/:id', lazyHandler(profilesRoutes, 'getProfileById'));
+  fastify.post('/profiles', lazyHandler(profilesRoutes, 'createProfile'));
+  fastify.patch('/profiles/:id', lazyHandler(profilesRoutes, 'updateProfile'));
+  fastify.patch('/profiles/:id/default', lazyHandler(profilesRoutes, 'setDefaultProfile'));
+  fastify.delete('/profiles/:id', lazyHandler(profilesRoutes, 'deleteProfile'));
 
   // Sync API
-  fastify.get('/sync/status', getSyncStatus);
-  fastify.post('/sync/:platform', triggerSync);
-  fastify.delete('/sync/cancel/:operationId', cancelSync);
-  
+  fastify.get('/sync/status', lazyHandler(syncRoutes, 'getSyncStatus'));
+  fastify.post('/sync/:platform', lazyHandler(syncRoutes, 'triggerSync'));
+  fastify.delete('/sync/cancel/:operationId', lazyHandler(syncRoutes, 'cancelSync'));
+
   // Sync Runs API
-  await fastify.register(syncRunsRoutes, { prefix: '/sync' });
+  fastify.get('/sync/runs', lazyHandler(syncRunsRoutes, 'getSyncRuns'));
+  fastify.get('/sync/runs/:id', lazyHandler(syncRunsRoutes, 'getSyncRunById'));
 
   // Games API
-  fastify.get('/games', getGames);
-  fastify.get('/games/:id', getGameById);
-  fastify.patch('/games/:id', updateGameTitle);
-  fastify.patch('/games/:id/images/:imageType', uploadGameImage);
-  fastify.delete('/games/:id/images/:imageType', deleteGameImage);
-  fastify.patch('/games/:id/hidden', toggleGameHidden);
+  fastify.get('/games', lazyHandler(gamesRoutes, 'getGames'));
+  fastify.get('/games/:id', lazyHandler(gamesRoutes, 'getGameById'));
+  fastify.patch('/games/:id', lazyHandler(gamesRoutes, 'updateGameTitle'));
+  fastify.patch('/games/:id/images/:imageType', lazyHandler(gamesRoutes, 'uploadGameImage'));
+  fastify.delete('/games/:id/images/:imageType', lazyHandler(gamesRoutes, 'deleteGameImage'));
+  fastify.patch('/games/:id/hidden', lazyHandler(gamesRoutes, 'toggleGameHidden'));
 
   // Achievements API
-  fastify.get('/achievements', getAchievements);
+  fastify.get('/achievements', lazyHandler(achievementsRoutes, 'getAchievements'));
 
   // Settings API (key-value configuration)
-  fastify.get('/settings', getAllSettings);
-  fastify.get('/settings/:key', getSetting);
-  fastify.put('/settings/:key', updateSetting);
-  fastify.delete('/settings/:key', deleteSetting);
+  fastify.get('/settings', lazyHandler(settingsRoutes, 'getAllSettings'));
+  fastify.get('/settings/:key', lazyHandler(settingsRoutes, 'getSetting'));
+  fastify.put('/settings/:key', lazyHandler(settingsRoutes, 'updateSetting'));
+  fastify.delete('/settings/:key', lazyHandler(settingsRoutes, 'deleteSetting'));
 
   // Export/Import API
-  fastify.get('/export', exportData);
-  fastify.post('/import', importData);
-  
+  fastify.get('/export', lazyHandler(exportImportRoutes, 'exportData'));
+  fastify.post('/import', lazyHandler(exportImportRoutes, 'importData'));
+
   // Full Backup/Restore API with progress tracking
-  fastify.get('/backup/status', getStatus);
-  fastify.post('/backup/start', startBackup);
-  fastify.get('/backup/progress/:jobId', getBackupProgress);
-  fastify.get('/backup/download/:jobId', downloadBackup);
-  fastify.delete('/backup/cancel/:jobId', cancelBackup);
-  fastify.post('/backup/restore/start', startRestore);
-  fastify.get('/backup/restore/progress/:jobId', getRestoreProgress);
-  fastify.get('/backup/restore/status', getRestoreJobs);
-  fastify.delete('/backup/restore/cancel/:jobId', cancelRestore);
+  fastify.get('/backup/status', lazyHandler(backupRoutes, 'getStatus'));
+  fastify.post('/backup/start', lazyHandler(backupRoutes, 'startBackup'));
+  fastify.get('/backup/progress/:jobId', lazyHandler(backupRoutes, 'getBackupProgress'));
+  fastify.get('/backup/download/:jobId', lazyHandler(backupRoutes, 'downloadBackup'));
+  fastify.delete('/backup/cancel/:jobId', lazyHandler(backupRoutes, 'cancelBackup'));
+  fastify.post('/backup/restore/start', lazyHandler(backupRoutes, 'startRestore'));
+  fastify.get('/backup/restore/progress/:jobId', lazyHandler(backupRoutes, 'getRestoreProgress'));
+  fastify.get('/backup/restore/status', lazyHandler(backupRoutes, 'getRestoreJobs'));
+  fastify.delete('/backup/restore/cancel/:jobId', lazyHandler(backupRoutes, 'cancelRestore'));
 
   // PlayStation trophy backup import
-  fastify.post('/playstation/trophy-backup/import', importTrophyBackup);
+  fastify.post('/playstation/trophy-backup/import', lazyHandler(trophyBackupRoutes, 'importTrophyBackup'));
 
   // Icons API
-  await registerIconRoutes(fastify);
+  fastify.get('/icons/:platform/:gameId/:filename', lazyHandler(iconsRoutes, 'getIcon'));
 
   // Steam OpenID auth
   await fastify.register(steamAuthRoutes, { prefix: '/auth/steam' });

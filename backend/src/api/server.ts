@@ -4,13 +4,8 @@ import multipart from '@fastify/multipart';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { config, getApiHost, getApiPort, getAllowedOrigins } from '../utils/config.js';
-import { connectDB, disconnectDB } from '../utils/db.js';
-import { closeSqliteDatabase } from '../db/sqlite/connection.js';
 import { registerRoutes } from './routes/index.js';
-import { schedulerService } from '../services/scheduler.js';
 import { configService } from '../services/configService.js';
-import { migrateAchievementIndexes } from '../migrations/add-achievement-indexes.js';
-import { migrateGameIndexes } from '../migrations/add-game-indexes.js';
 
 export interface BuildServerOptions {
   /** Skip DB connection (test setup manages its own connection) */
@@ -27,6 +22,29 @@ export interface BuildServerOptions {
   deferMigrations?: boolean;
   /** Start the scheduler after listening so startup is not blocked. */
   deferScheduler?: boolean;
+}
+
+type SchedulerService = typeof import('../services/scheduler.js').schedulerService;
+let schedulerService: SchedulerService | null = null;
+let schedulerLoaded = false;
+
+async function getSchedulerService(): Promise<SchedulerService> {
+  if (!schedulerService) {
+    const mod = await import('../services/scheduler.js');
+    schedulerService = mod.schedulerService;
+  }
+  schedulerLoaded = true;
+  return schedulerService;
+}
+
+async function runMongoMigrations(app: FastifyInstance): Promise<void> {
+  const [{ migrateAchievementIndexes }, { migrateGameIndexes }] = await Promise.all([
+    import('../migrations/add-achievement-indexes.js'),
+    import('../migrations/add-game-indexes.js'),
+  ]);
+  await migrateAchievementIndexes();
+  await migrateGameIndexes();
+  app.log.info('✓ Database migrations completed successfully');
 }
 
 export async function buildServer(options: BuildServerOptions = {}): Promise<FastifyInstance> {
@@ -66,15 +84,13 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
   if (!skipDB) {
     if (!useSqlite) {
       // Connect to MongoDB for Docker/self-hosted deployments.
+      const { connectDB } = await import('../utils/db.js');
       await connectDB();
 
       if (!skipMigrations && !deferMigrations) {
-        // Run database migrations
         fastify.log.info('Running database migrations...');
         try {
-          await migrateAchievementIndexes();
-          await migrateGameIndexes();
-          fastify.log.info('✓ Database migrations completed successfully');
+          await runMongoMigrations(fastify);
         } catch (error) {
           fastify.log.error({ error }, '✗ Database migration failed');
           throw error;
@@ -94,7 +110,8 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
 
   if (!skipScheduler && !deferScheduler) {
     // Start scheduler for automatic syncs
-    await schedulerService.start();
+    const scheduler = await getSchedulerService();
+    await scheduler.start();
     fastify.log.info('Scheduler started for automatic profile syncs');
   }
 
@@ -108,16 +125,15 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
 export async function runDeferredStartupTasks(app: FastifyInstance): Promise<void> {
   if (config.CPAK_STORAGE !== 'sqlite') {
     try {
-      await migrateAchievementIndexes();
-      await migrateGameIndexes();
-      app.log.info('✓ Deferred database migrations completed successfully');
+      await runMongoMigrations(app);
     } catch (error) {
       app.log.error({ error }, '✗ Deferred database migration failed');
     }
   }
 
   try {
-    await schedulerService.start();
+    const scheduler = await getSchedulerService();
+    await scheduler.start();
     app.log.info('Scheduler started for automatic profile syncs');
   } catch (error) {
     app.log.error({ error }, 'Failed to start scheduler');
@@ -136,7 +152,13 @@ if (isDirectRun) {
   try {
     await app.listen({ port, host });
     app.log.info(`Server listening on ${host}:${port}`);
-    void runDeferredStartupTasks(app);
+    // Let the desktop window load and settle before lazily importing the
+    // scheduler/sync stack, which can be large on a cold Windows launch.
+    const deferredDelayMs = config.CPAK_STORAGE === 'sqlite' ? 10_000 : 0;
+    const timer = setTimeout(() => {
+      void runDeferredStartupTasks(app);
+    }, deferredDelayMs);
+    if (deferredDelayMs > 0) timer.unref();
   } catch (err) {
     app.log.error(err);
     process.exit(1);
@@ -144,11 +166,19 @@ if (isDirectRun) {
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info(`${signal} received, closing server...`);
-    schedulerService.stop();
+    if (schedulerLoaded) {
+      try {
+        (await getSchedulerService()).stop();
+      } catch {
+        // Best-effort teardown.
+      }
+    }
     await app.close();
     if (config.CPAK_STORAGE === 'sqlite') {
+      const { closeSqliteDatabase } = await import('../db/sqlite/connection.js');
       await closeSqliteDatabase();
     } else {
+      const { disconnectDB } = await import('../utils/db.js');
       await disconnectDB();
     }
     process.exit(0);

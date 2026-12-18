@@ -37,8 +37,7 @@ Using a single loopback origin means the frontend keeps using its relative `/api
 
 | Mode | Data directory |
 |---|---|
-| Windows installer | `%APPDATA%\cpak` |
-| Windows portable | `data` next to `cpak-...-portable.exe` |
+| Windows installer / portable zip | `%APPDATA%\cpak` |
 | Linux installer / AppImage | `$XDG_DATA_HOME/cpak` or `~/.local/share/cpak` |
 | Any mode override | `CPAK_DATA_DIR` |
 
@@ -92,11 +91,10 @@ Then electron-builder writes artifacts to `desktop/release/`.
 
 ```text
 cpak-Setup-<version>.exe        NSIS installer, per-user, no admin required
-cpak-<version>-portable.exe     single self-extracting executable (slow)
 cpak-<version>-x64.zip          portable folder (recommended)
 ```
 
-> **Use the zip for portable testing.** The single-file `portable.exe` extracts the entire unpacked application (about 445 MB) to `%TEMP%` on every launch. On the test machine this took **115.6 seconds** to reach the app, while the unpacked/installed app started in about **1.8 seconds**. The zip only needs to be extracted once.
+> **Portable use:** extract `cpak-<version>-x64.zip` once and run `cpak.exe`.
 
 The Windows builds are **unsigned**. Users will normally see a SmartScreen warning:
 
@@ -208,7 +206,7 @@ Stable release tags (`vMAJOR.MINOR.PATCH`) run `.github/workflows/release.yml`, 
 
 `.github/workflows/desktop-release.yml` builds on:
 
-- `windows-latest` → Windows installer, portable executable, and the recommended portable-folder zip
+- `windows-latest` → Windows NSIS installer and the recommended portable-folder zip
 - `ubuntu-22.04` → AppImage, deb, rpm, tar.gz
 
 Artifacts are attached to GitHub Releases with `SHA256SUMS-desktop.txt`; the Android workflow publishes `SHA256SUMS-android.txt`.

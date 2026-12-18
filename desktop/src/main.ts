@@ -38,14 +38,15 @@ function splashHtml(): string {
     <meta charset="utf-8" />
     <title>CPAK</title>
     <style>
-      html, body { height: 100%; margin: 0; background: #0f172a; color: #e5e7eb;
+      html, body { height: 100%; margin: 0; background: #080a0f; color: #f3f5fa;
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
       .wrap { height: 100%; display: flex; flex-direction: column; align-items: center;
-        justify-content: center; gap: 18px; }
-      .logo { font-size: 34px; font-weight: 700; letter-spacing: 0.08em; color: #38bdf8; }
+        justify-content: center; gap: 16px; padding: 32px; text-align: center; }
+      .logo { font-size: 34px; font-weight: 750; letter-spacing: 0.06em; color: #e0e8f5; }
       .spinner { width: 34px; height: 34px; border-radius: 50%;
-        border: 3px solid #1e293b; border-top-color: #38bdf8; animation: spin 0.8s linear infinite; }
-      .hint { color: #94a3b8; font-size: 14px; }
+        border: 3px solid #232936; border-top-color: #b7c4da; animation: spin 0.8s linear infinite; }
+      .status { color: #f3f5fa; font-size: 15px; font-weight: 600; }
+      .hint { color: #9ba4b7; font-size: 13px; max-width: 460px; line-height: 1.5; min-height: 20px; }
       @keyframes spin { to { transform: rotate(360deg); } }
     </style>
   </head>
@@ -53,10 +54,44 @@ function splashHtml(): string {
     <div class="wrap">
       <div class="logo">CPAK</div>
       <div class="spinner"></div>
-      <div class="hint">Starting the API and web UI…</div>
+      <div id="splash-status" class="status">Starting CPAK...</div>
+      <div id="splash-hint" class="hint">Preparing the application files</div>
     </div>
+    <script>
+      window.__cpakSetStatus = function (message, hint) {
+        var status = document.getElementById('splash-status');
+        var detail = document.getElementById('splash-hint');
+        if (status && message) status.textContent = message;
+        if (detail) detail.textContent = hint || '';
+      };
+    </script>
   </body>
 </html>`;
+}
+
+let splashStatus = {
+  message: 'Starting CPAK...',
+  hint: 'Preparing the application files',
+};
+
+function setSplashStatus(message: string, hint = ''): void {
+  splashStatus = { message, hint };
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+
+  const apply = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const script = `window.__cpakSetStatus && window.__cpakSetStatus(${JSON.stringify(splashStatus.message)}, ${JSON.stringify(splashStatus.hint)});`;
+    void mainWindow.webContents.executeJavaScript(script).catch(() => {
+      // The splash page may already have been replaced by the app UI.
+    });
+  };
+
+  if (win.webContents.isLoadingMainFrame()) {
+    win.webContents.once('did-finish-load', apply);
+  } else {
+    apply();
+  }
 }
 
 function createWindow(runtime: RuntimePaths): void {
@@ -70,7 +105,7 @@ function createWindow(runtime: RuntimePaths): void {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#080a0f',
     title: 'CPAK',
     icon: iconPath,
     autoHideMenuBar: true,
@@ -107,6 +142,11 @@ function createWindow(runtime: RuntimePaths): void {
   });
 
   void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml())}`);
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      setSplashStatus(splashStatus.message, splashStatus.hint);
+    }
+  });
   tray = createTray({
     iconPath,
     onOpen: () => {
@@ -145,12 +185,14 @@ async function resolveProxyPort(): Promise<number> {
 
 async function bootstrap(): Promise<void> {
   const runtime = getRuntimePaths();
+  setSplashStatus('Preparing CPAK...', 'Checking application files');
   ensureDataDirs(runtime);
   assertRuntimeFiles(runtime);
   createWindow(runtime);
   logStartup(runtime, 'splash window created');
 
   try {
+    setSplashStatus('Starting the API service...', 'Checking local ports');
     const apiPort = await findFreePort();
     const proxyPort = await resolveProxyPort();
     const portableData = Boolean(process.env.PORTABLE_EXECUTABLE_DIR || process.env.CPAK_DATA_DIR);
@@ -187,9 +229,22 @@ async function bootstrap(): Promise<void> {
     });
     sidecars.push(backend);
 
-    await waitForHttp(`http://127.0.0.1:${apiPort}/api/health`, 120_000);
+    setSplashStatus('Starting the API service...', 'Loading the local database and routes');
+    const slowStartHint = setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      setSplashStatus(
+        'Starting the API service...',
+        'First launch can take a little longer while Windows scans the newly installed files.',
+      );
+    }, 8_000);
+    try {
+      await waitForHttp(`http://127.0.0.1:${apiPort}/api/health`, 120_000);
+    } finally {
+      clearTimeout(slowStartHint);
+    }
     logStartup(runtime, 'backend ready (SQLite, static frontend)');
 
+    setSplashStatus('Preparing the web interface...', 'Connecting the local server');
     proxyServer = await startProxy({
       port: proxyPort,
       apiPort,
@@ -200,6 +255,7 @@ async function bootstrap(): Promise<void> {
     if (!mainWindow) {
       createWindow(runtime);
     }
+    setSplashStatus('Opening CPAK...', 'Loading your library');
     const appUrl = `http://127.0.0.1:${proxyPort}/`;
     await mainWindow!.loadURL(appUrl);
     mainWindow!.show();

@@ -1,14 +1,10 @@
 import crypto from 'crypto';
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { Profile } from '../../models/profile.js';
-import { createXboxAdapter, XboxTokenBundle } from '../../services/adapters/xbox.js';
-import { createPlayStationAdapter } from '../../services/adapters/playstation.js';
+import type { XboxTokenBundle } from '../../services/adapters/xbox.js';
+import type { SteamAssertionQuery } from '../../services/steamOpenId.js';
 import { configService } from '../../services/configService.js';
-import { syncService } from '../../services/syncService.js';
 import { logger } from '../../utils/logger.js';
-import { buildSteamLoginUrl, validateSteamAssertion, SteamAssertionQuery } from '../../services/steamOpenId.js';
-import { requestDeviceCode, pollDeviceCode } from '../../services/xboxDeviceCode.js';
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -135,14 +131,15 @@ async function getXboxRefreshSettings(): Promise<{
   };
 }
 
-function getXboxReauthUrl(settings: {
+async function getXboxReauthUrl(settings: {
   clientId?: string;
   clientSecret?: string;
   redirectUri?: string;
-} | null): string | null {
+} | null): Promise<string | null> {
   if (!settings?.clientId || !settings.clientSecret || !settings.redirectUri) {
     return null;
   }
+  const { createXboxAdapter } = await import('../../services/adapters/xbox.js');
   return createXboxAdapter().getAuthorizeUrl(settings.clientId, settings.redirectUri);
 }
 
@@ -151,6 +148,11 @@ function getXboxReauthUrl(settings: {
  * Used by both the authorization-code callback and the device-code poller.
  */
 async function upsertXboxProfile(tokenBundle: XboxTokenBundle): Promise<{ profileId: string }> {
+  const [{ createXboxAdapter }, { Profile }, { syncService }] = await Promise.all([
+    import('../../services/adapters/xbox.js'),
+    import('../../models/profile.js'),
+    import('../../services/syncService.js'),
+  ]);
   const adapter = createXboxAdapter();
   const xboxProfile = await adapter.getXboxProfile(
     tokenBundle.xuid,
@@ -224,6 +226,7 @@ export async function steamAuthRoutes(fastify: FastifyInstance) {
       status: 'pending',
     });
 
+    const { buildSteamLoginUrl } = await import('../../services/steamOpenId.js');
     const returnTo = `${callbackUrl}?state=${encodeURIComponent(state)}`;
     return reply.send({ url: buildSteamLoginUrl(returnTo, origin), state });
   });
@@ -261,6 +264,7 @@ export async function steamAuthRoutes(fastify: FastifyInstance) {
     }
 
     try {
+      const { validateSteamAssertion } = await import('../../services/steamOpenId.js');
       const steamId = await validateSteamAssertion(req.query);
       if (!steamId) {
         stateEntry.status = 'error';
@@ -346,6 +350,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
       status: 'pending',
     });
 
+    const { createXboxAdapter } = await import('../../services/adapters/xbox.js');
     const adapter = createXboxAdapter();
     const url = adapter.getAuthorizeUrl(settings.clientId, settings.redirectUri, state);
 
@@ -366,6 +371,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     try {
+      const { requestDeviceCode } = await import('../../services/xboxDeviceCode.js');
       const flow = await requestDeviceCode(clientId);
       return reply.send(flow);
     } catch (err) {
@@ -390,6 +396,10 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     try {
+      const [{ pollDeviceCode }, { createXboxAdapter }] = await Promise.all([
+        import('../../services/xboxDeviceCode.js'),
+        import('../../services/adapters/xbox.js'),
+      ]);
       const result = await pollDeviceCode(flowId);
       if (result.status !== 'complete') {
         return reply.send(result);
@@ -461,6 +471,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
         return fail('Xbox OAuth not configured');
       }
 
+      const { createXboxAdapter } = await import('../../services/adapters/xbox.js');
       const adapter = createXboxAdapter();
       const tokenBundle = await adapter.exchangeCodeForTokens(
         code,
@@ -532,6 +543,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     const { profileId } = body;
+    const { Profile } = await import('../../models/profile.js');
     const profile = await Profile.findById(profileId);
     if (!profile) {
       return reply.status(404).send({ error: 'Profile not found' });
@@ -541,7 +553,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     const settings = await getXboxRefreshSettings();
-    const authUrl = getXboxReauthUrl(settings);
+    const authUrl = await getXboxReauthUrl(settings);
 
     if (!settings) {
       return reply.status(500).send({ error: 'Xbox OAuth not configured' });
@@ -556,6 +568,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
     }
 
     try {
+      const { createXboxAdapter } = await import('../../services/adapters/xbox.js');
       const adapter = createXboxAdapter();
       const tokenBundle = await adapter.refreshXboxTokens(
         creds.refreshToken,
@@ -615,6 +628,7 @@ export async function playstationAuthRoutes(fastify: FastifyInstance) {
     }
 
     const { npssoToken } = body;
+    const { createPlayStationAdapter } = await import('../../services/adapters/playstation.js');
     const adapter = createPlayStationAdapter();
 
     try {

@@ -1,6 +1,6 @@
-import { SettingCategory } from '../../models/setting.js';
+import { SettingCategory } from '../../models/settingCategory.js';
 import { encrypt, decrypt } from '../../utils/crypto.js';
-import { SqliteDatabase } from './database.js';
+import type { SqliteDatabase } from './database.js';
 
 export interface SettingRecord {
   key: string;

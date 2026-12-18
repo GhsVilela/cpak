@@ -34,7 +34,7 @@ export default function Logo({ compact = false }: { compact?: boolean }) {
             className="h-full w-full object-contain"
           />
         </span>
-        <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] leading-none tracking-[0.02em] text-white`}>
+        <span className={`${compact ? 'text-[1.2rem]' : 'text-[1.35rem]'} font-[750] leading-none tracking-[0.02em] text-[#e0e8f5]`}>
           CPAK
         </span>
       </span>

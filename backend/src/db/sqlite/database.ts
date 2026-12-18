@@ -1,15 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import initSqlJs, { Database, SqlValue } from 'sql.js';
+import type { Database, SqlValue } from 'sql.js';
 import { SCHEMA } from './schema.js';
 
 const require = createRequire(import.meta.url);
 
-let sqliteRuntime: Promise<Awaited<ReturnType<typeof initSqlJs>>> | null = null;
+let sqliteRuntime: Promise<import('sql.js').SqlJsStatic> | null = null;
 
-function loadSqliteRuntime() {
+async function loadSqliteRuntime() {
   if (!sqliteRuntime) {
+    const initSqlJs = (await import('sql.js')).default;
     sqliteRuntime = initSqlJs({
       locateFile: (file) => path.join(path.dirname(require.resolve('sql.js')), file),
     });

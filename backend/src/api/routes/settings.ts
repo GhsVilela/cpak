@@ -1,9 +1,13 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { configService } from '../../services/configService.js';
-import { SettingCategory } from '../../models/setting.js';
+import { SettingCategory } from '../../models/settingCategory.js';
 import { logger } from '../../utils/logger.js';
-import { schedulerService } from '../../services/scheduler.js';
 import { z } from 'zod';
+
+async function reloadScheduler(): Promise<void> {
+  const { schedulerService } = await import('../../services/scheduler.js');
+  await schedulerService.reload();
+}
 
 // Request validation schemas
 const updateSettingSchema = z.object({
@@ -119,9 +123,14 @@ export async function updateSetting(
       
       // Schedule reload after a short delay to allow multiple settings to be updated
       schedulerReloadTimer = setTimeout(async () => {
-        await schedulerService.reload();
-        logger.info({ key, value }, '[Settings] Scheduler reloaded after settings update');
-        schedulerReloadTimer = null;
+        try {
+          await reloadScheduler();
+          logger.info({ key, value }, '[Settings] Scheduler reloaded after settings update');
+        } catch (error) {
+          logger.error({ error, key }, '[Settings] Failed to reload scheduler after settings update');
+        } finally {
+          schedulerReloadTimer = null;
+        }
       }, 150); // 150ms debounce window
     }
 
@@ -161,7 +170,7 @@ export async function deleteSetting(
 
     // Reload scheduler if scheduler settings were deleted
     if (key === 'scheduler_enabled' || key === 'scheduler_cron') {
-      await schedulerService.reload();
+      await reloadScheduler();
       logger.info({ key }, '[Settings] Scheduler reloaded after settings deletion');
     }
 

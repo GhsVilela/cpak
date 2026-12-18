@@ -18,6 +18,7 @@ describe('Logo', () => {
     const wordmark = screen.getByText('CPAK');
     expect(wordmark).toBeInTheDocument();
     expect(wordmark.className).toContain('tracking-[0.02em]');
+    expect(wordmark.className).toContain('text-[#e0e8f5]');
     expect(wordmark.className).not.toContain('tracking-[-');
     expect(screen.getByText(/Cross Platform/i)).toBeInTheDocument();
     expect(screen.getByText(/Achievement Keeper/i)).toBeInTheDocument();

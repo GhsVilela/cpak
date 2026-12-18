@@ -1,4 +1,4 @@
-import { SettingCategory } from '../models/setting.js';
+import { SettingCategory } from '../models/settingCategory.js';
 import { getSettingsRepository } from '../db/settingsRepository.js';
 import { logger } from '../utils/logger.js';
 

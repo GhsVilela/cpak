@@ -27,8 +27,6 @@ win:
   target:
     - target: nsis
       arch: [x64]
-    - target: portable
-      arch: [x64]
     - target: zip
       arch: [x64]
   icon: build/icon.png
@@ -45,9 +43,6 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: CPAK
   artifactName: cpak-Setup-${version}.${ext}
-
-portable:
-  artifactName: cpak-${version}-portable.${ext}
 
 linux:
   target:

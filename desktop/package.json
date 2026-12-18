@@ -18,9 +18,10 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
-    "dist": "npm run build && npm run prepare:runtime && electron-builder --publish never",
-    "dist:win": "npm run build && npm run prepare:runtime && electron-builder --win --publish never",
+    "dist": "npm run build && npm run prepare:runtime && npm run patch:nsis && electron-builder --publish never",
+    "dist:win": "npm run build && npm run prepare:runtime && npm run patch:nsis && electron-builder --win --publish never",
     "dist:linux": "npm run build && npm run prepare:runtime && electron-builder --linux --publish never",
+    "patch:nsis": "node scripts/patch-nsis-templates.mjs",
     "start:dev": "electron ."
   },
   "devDependencies": {
