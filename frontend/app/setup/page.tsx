@@ -342,7 +342,7 @@ function SetupPageContent() {
         <p className="eyebrow mb-1 text-[#b7c4da]">New connection</p>
         <h1 className="page-title">Add Account</h1>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-muted">
-          Choose a platform and connect your profile. Your data stays local to this cpak instance.
+          Choose a platform and connect your profile.
         </p>
       </header>
 
@@ -412,8 +412,7 @@ function SetupPageContent() {
           <div className="space-y-5">
             <div className="panel space-y-3 p-4">
               <p className="text-[13px] leading-relaxed text-ink-muted">
-                Sign in through Steam to fill in your Steam ID automatically. cpak talks to Steam directly;
-                no account data is sent to a cpak server.
+                Sign in through Steam to fill in your Steam ID automatically.
               </p>
               <button
                 type="button"
@@ -710,12 +709,11 @@ function SetupPageContent() {
                 </ol>
                 <p className="pt-1 text-[11px] leading-relaxed text-ink-subtle">
                   The NPSSO token expires in ~24 hours but will be exchanged for a longer-lived OAuth token (~60 days) during setup.
-                  The NPSSO itself is discarded and never sent to a cpak-operated server.
                 </p>
                 <div className="space-y-2 border-t border-white/[0.06] pt-3">
                   <p className="text-[11px] leading-relaxed text-ink-subtle">
                     Optional: copy the helper bookmarklet, save it as a browser bookmark, and click it while on a
-                    PlayStation page. It only reads the NPSSO value in your browser and does not send it anywhere.
+                    PlayStation page.
                   </p>
                   <button
                     type="button"

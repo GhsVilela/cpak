@@ -133,6 +133,56 @@ test.describe('Settings page', () => {
     await expect(guideLink).toHaveAttribute('href', '/xbox-guide');
   });
 
+  test('Xbox OAuth secret and redirect URI can be removed for device-code sign-in', async ({
+    page,
+    mockApi,
+  }) => {
+    mockApi.state.settings.push(
+      { key: 'xbox_client_id', value: 'client-123', category: 'auth' },
+      { key: 'xbox_client_secret', category: 'auth', isSecret: true },
+      { key: 'xbox_redirect_uri', value: 'http://localhost:8000/api/auth/xbox/callback', category: 'auth' },
+    );
+    await page.goto('/settings/');
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', { name: 'Remove Xbox client secret' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Xbox redirect URI' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Remove Xbox client secret' }).click();
+    await expect(page.getByText('Xbox client secret removed')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Xbox client secret' })).toHaveCount(0);
+    expect(mockApi.requestsFor('DELETE', '/api/settings/xbox_client_secret')).toHaveLength(1);
+
+    await page.getByRole('button', { name: 'Remove Xbox redirect URI' }).click();
+    await expect(page.getByText('Xbox redirect URI removed')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Xbox redirect URI' })).toHaveCount(0);
+    expect(mockApi.requestsFor('DELETE', '/api/settings/xbox_redirect_uri')).toHaveLength(1);
+    expect(mockApi.state.settings.some((setting) => setting.key === 'xbox_client_secret')).toBe(false);
+    expect(mockApi.state.settings.some((setting) => setting.key === 'xbox_redirect_uri')).toBe(false);
+
+    await page.goto('/setup/?platform=xbox');
+    const signIn = page.getByRole('button', { name: 'Sign in with Xbox (code)' });
+    await expect(signIn).toBeVisible();
+    await expect(signIn).toBeEnabled();
+  });
+
+  test('clearing the Xbox redirect URI and saving removes it', async ({ page, mockApi }) => {
+    mockApi.state.settings.push(
+      { key: 'xbox_client_id', value: 'client-123', category: 'auth' },
+      { key: 'xbox_redirect_uri', value: 'http://localhost:8000/api/auth/xbox/callback', category: 'auth' },
+    );
+    await page.goto('/settings/');
+    await page.waitForLoadState('networkidle');
+    const redirect = page.locator('#xbox-redirect-uri');
+    await expect(redirect).toHaveValue('http://localhost:8000/api/auth/xbox/callback');
+    await redirect.fill('');
+    await page.getByRole('button', { name: 'Save Xbox Settings' }).click();
+    await expect(page.getByText('Xbox settings saved successfully!')).toBeVisible();
+    await expect
+      .poll(() => mockApi.state.settings.some((setting) => setting.key === 'xbox_redirect_uri'))
+      .toBe(false);
+    await expect(page.getByRole('button', { name: 'Remove Xbox redirect URI' })).toHaveCount(0);
+  });
+
   test('backup can be created, progresses to ready, and downloaded', async ({ page, mockApi }) => {
     await page.goto('/settings/');
     await page.waitForLoadState('networkidle');

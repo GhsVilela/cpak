@@ -196,6 +196,14 @@ The first screen asks for the server URL. The URL is saved locally. Press the An
 
 ## CI workflows
 
+### Pre-release
+
+`.github/workflows/prerelease.yml` builds the container image, Windows/Linux desktop packages, and Android APK, generates `SHA256SUMS-desktop.txt` and `SHA256SUMS-android.txt`, and publishes a GitHub Pre-release. Pre-release container images use only the pre-release version tag (for example `2.0.0-rc.1`) and do not update `latest`, major, or minor tags.
+
+Trigger it by pushing a pre-release tag such as `v2.0.0-rc.1`, or run it manually with a tag input matching `vMAJOR.MINOR.PATCH-(alpha|beta|rc).N`.
+
+Stable release tags (`vMAJOR.MINOR.PATCH`) run `.github/workflows/release.yml`, `.github/workflows/desktop-release.yml`, and `.github/workflows/android-release.yml`.
+
 ### Desktop
 
 `.github/workflows/desktop-release.yml` builds on:

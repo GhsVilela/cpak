@@ -51,6 +51,7 @@ interface ConfiguredState {
   steamgrid_api_key?: boolean;
   igdb_client_secret?: boolean;
   xbox_client_secret?: boolean;
+  xbox_redirect_uri?: boolean;
 }
 
 const platformColors = {
@@ -202,9 +203,9 @@ export default function SettingsPage() {
       const configuredObj: ConfiguredState = {};
       
       allSettings.forEach((setting) => {
+        configuredObj[setting.key as keyof ConfiguredState] = true;
         if (setting.isSecret) {
           // For secrets, don't populate value, just mark as configured
-          configuredObj[setting.key as keyof ConfiguredState] = true;
           settingsObj[setting.key as keyof SettingsState] = '';
         } else {
           settingsObj[setting.key as keyof SettingsState] = setting.value;
@@ -251,7 +252,7 @@ export default function SettingsPage() {
 
   const handleXboxSettingsSave = async () => {
     try {
-      const updates: Promise<{ message: string }>[] = [];
+      const updates: Promise<unknown>[] = [];
 
       if (settings.xbox_client_id && settings.xbox_client_id.trim() !== '') {
         updates.push(apiClient.updateSetting('xbox_client_id', settings.xbox_client_id, 'auth'));
@@ -261,6 +262,8 @@ export default function SettingsPage() {
       }
       if (settings.xbox_redirect_uri && settings.xbox_redirect_uri.trim() !== '') {
         updates.push(apiClient.updateSetting('xbox_redirect_uri', settings.xbox_redirect_uri, 'auth'));
+      } else if (configured.xbox_redirect_uri) {
+        updates.push(apiClient.deleteSetting('xbox_redirect_uri'));
       }
 
       if (updates.length === 0) {
@@ -273,6 +276,28 @@ export default function SettingsPage() {
       await loadSettings();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save Xbox settings', 'error');
+    }
+  };
+
+  const handleRemoveXboxSetting = async (key: 'xbox_client_secret' | 'xbox_redirect_uri') => {
+    try {
+      await apiClient.deleteSetting(key);
+      if (key === 'xbox_client_secret') {
+        setShowXboxClientSecret(false);
+      }
+      setSettings((prev) => ({ ...prev, [key]: '' }));
+      setConfigured((prev) => ({ ...prev, [key]: false }));
+      showToast(
+        key === 'xbox_client_secret'
+          ? 'Xbox client secret removed'
+          : 'Xbox redirect URI removed',
+        'success',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to remove Xbox setting',
+        'error',
+      );
     }
   };
 
@@ -1005,17 +1030,19 @@ export default function SettingsPage() {
           </p>
           <p>
             <strong className="text-ink">Redirect flow:</strong> fill in the Client Secret and Redirect URI.
-            The setup page automatically prefers the redirect flow when both are configured.
+            The setup page automatically prefers the redirect flow when both are configured. Remove both
+            to use device-code sign-in with only the Client ID.
           </p>
         </div>
 
         <div className="space-y-4">
           {/* Client ID */}
           <div>
-            <label className="field-label">
+            <label htmlFor="xbox-client-id" className="field-label">
               Application (Client) ID
             </label>
             <input
+              id="xbox-client-id"
               type="text"
               value={settings.xbox_client_id || ''}
               onChange={(e) => handleSettingChange('xbox_client_id', e.target.value)}
@@ -1026,11 +1053,24 @@ export default function SettingsPage() {
 
           {/* Client Secret */}
           <div>
-            <label className="field-label">
-              Client Secret
-            </label>
+            <div className="mb-[0.45rem] flex items-center justify-between gap-3">
+              <label htmlFor="xbox-client-secret" className="field-label !mb-0">
+                Client Secret
+              </label>
+              {configured.xbox_client_secret && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveXboxSetting('xbox_client_secret')}
+                  aria-label="Remove Xbox client secret"
+                  className="text-xs font-medium text-rose-300 transition hover:text-rose-200"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
             <div className="relative">
               <input
+                id="xbox-client-secret"
                 type={showXboxClientSecret ? 'text' : 'password'}
                 value={settings.xbox_client_secret || ''}
                 onChange={(e) => handleSettingChange('xbox_client_secret', e.target.value)}
@@ -1068,16 +1108,29 @@ export default function SettingsPage() {
               </div>
             </div>
             <p className="field-hint">
-              Optional for device-code sign-in. Required for the redirect flow. Stored encrypted; leave blank to keep the existing secret.
+              Optional for device-code sign-in. Required for the redirect flow. Stored encrypted; leave blank to keep the existing secret, or use Remove to delete it.
             </p>
           </div>
 
           {/* Redirect URI */}
           <div>
-            <label className="field-label">
-              Redirect URI
-            </label>
+            <div className="mb-[0.45rem] flex items-center justify-between gap-3">
+              <label htmlFor="xbox-redirect-uri" className="field-label !mb-0">
+                Redirect URI
+              </label>
+              {configured.xbox_redirect_uri && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveXboxSetting('xbox_redirect_uri')}
+                  aria-label="Remove Xbox redirect URI"
+                  className="text-xs font-medium text-rose-300 transition hover:text-rose-200"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
             <input
+              id="xbox-redirect-uri"
               type="text"
               value={settings.xbox_redirect_uri || ''}
               onChange={(e) => handleSettingChange('xbox_redirect_uri', e.target.value)}
@@ -1086,7 +1139,7 @@ export default function SettingsPage() {
             />
             <p className="field-hint">
               Only needed for the redirect flow. It must exactly match the redirect URI registered in your Entra app.
-              Device-code sign-in does not use a redirect URI.
+              Clear the field and save, or use Remove, to delete the stored redirect URI and use device-code sign-in.
               For local use: <code className="break-all rounded bg-white/[0.035] px-1 py-0.5 [overflow-wrap:anywhere]">http://localhost:8000/api/auth/xbox/callback</code>
             </p>
           </div>

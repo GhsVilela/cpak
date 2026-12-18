@@ -1,8 +1,138 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#1e293b" stroke-width="8"/>
-  <text x="256" y="268" text-anchor="middle" dominant-baseline="central"
-        font-family="'Courier New', Courier, monospace" font-weight="900" font-size="132" letter-spacing="3">
-    <tspan fill="#64748b">[</tspan><tspan fill="#66c0f4">c</tspan><tspan fill="#7fba00">p</tspan><tspan fill="#0070cc">ak</tspan><tspan fill="#64748b">]</tspan>
-  </text>
+  
+  <radialGradient id="cpakIconBg" cx="50%" cy="32%" r="78%">
+    <stop offset="0" stop-color="#1e2431"/>
+    <stop offset="1" stop-color="#080a0f"/>
+  </radialGradient>
+  
+  <rect width="512" height="512" rx="112" fill="url(#cpakIconBg)"/>
+  <rect x="8" y="8" width="496" height="496" rx="104" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="4"/>
+  <g transform="translate(256 256) scale(0.82) translate(-256 -256)">
+    
+  
+  
+  <defs>
+    <!-- ring gradients: colours meet under each platform badge -->
+    <linearGradient id="arcTop" gradientUnits="userSpaceOnUse" x1="96.446" y1="114.764" x2="303.554" y2="114.764">
+      <stop stop-color="#5eb8ff"/><stop offset="1" stop-color="#9ce23c"/>
+    </linearGradient>
+    <linearGradient id="arcRight" gradientUnits="userSpaceOnUse" x1="303.554" y1="114.764" x2="200" y2="318">
+      <stop stop-color="#9ce23c"/><stop offset="1" stop-color="#4385ef"/>
+    </linearGradient>
+    <linearGradient id="arcLeft" gradientUnits="userSpaceOnUse" x1="200" y1="318" x2="96.446" y2="114.764">
+      <stop stop-color="#4385ef"/><stop offset="1" stop-color="#5eb8ff"/>
+    </linearGradient>
+
+    <!-- metallic trophy gradients -->
+    <linearGradient id="trophyRim" gradientUnits="userSpaceOnUse" x1="134" y1="143" x2="266" y2="143">
+      <stop stop-color="#ffffff"/><stop offset="0.3" stop-color="#f0f5fe"/><stop offset="0.72" stop-color="#d2ddef"/><stop offset="1" stop-color="#c2d1e7"/>
+    </linearGradient>
+    <linearGradient id="trophyBowl" gradientUnits="userSpaceOnUse" x1="142" y1="184" x2="258" y2="184">
+      <stop stop-color="#ffffff"/><stop offset="0.24" stop-color="#edf3fd"/><stop offset="0.68" stop-color="#cdd9ed"/><stop offset="1" stop-color="#b2c4df"/>
+    </linearGradient>
+    <linearGradient id="trophyBase" gradientUnits="userSpaceOnUse" x1="0" y1="220" x2="0" y2="264">
+      <stop stop-color="#f3f7ff"/><stop offset="0.55" stop-color="#d5e0f1"/><stop offset="1" stop-color="#b4c5df"/>
+    </linearGradient>
+    <linearGradient id="trophyHandle" gradientUnits="userSpaceOnUse" x1="0" y1="148" x2="0" y2="214">
+      <stop stop-color="#ffffff"/><stop offset="0.55" stop-color="#dbe6f6"/><stop offset="1" stop-color="#b9c9e2"/>
+    </linearGradient>
+
+    <!-- badge fills -->
+    <linearGradient id="steamBadge" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#6fc9ff"/><stop offset="1" stop-color="#368ff1"/>
+    </linearGradient>
+    <linearGradient id="xboxBadge" x1="292" y1="92" x2="318" y2="140" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a8ea4e"/><stop offset="1" stop-color="#69be24"/>
+    </linearGradient>
+    <linearGradient id="psBadge" x1="186" y1="294" x2="216" y2="342" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5899ff"/><stop offset="1" stop-color="#2f6fdf"/>
+    </linearGradient>
+
+    <!-- sparkle + divider gradients -->
+    <linearGradient id="sparkle" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#c5d9ff"/>
+    </linearGradient>
+    <linearGradient id="divider" gradientUnits="userSpaceOnUse" x1="386" y1="338" x2="1229" y2="338">
+      <stop stop-color="#93a8c8" stop-opacity="0.05"/><stop offset="0.35" stop-color="#b9c9e2" stop-opacity="0.62"/><stop offset="0.65" stop-color="#b9c9e2" stop-opacity="0.62"/><stop offset="1" stop-color="#93a8c8" stop-opacity="0.05"/>
+    </linearGradient>
+
+    <!-- depth -->
+    <filter id="shadow" x="-35%" y="-35%" width="170%" height="180%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/>
+      <feOffset in="blur" dy="3" result="offset"/>
+      <feComponentTransfer in="offset" result="shadow"><feFuncA type="linear" slope="0.38"/></feComponentTransfer>
+      <feMerge><feMergeNode in="shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="glow" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="11"/>
+    </filter>
+
+    <!-- Steam glyph: subtract the solid disc from a 24x24 mask to keep only the white piston mark -->
+    <mask id="steamGlyphMask" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="#fff"/>
+      <path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.455 1.012zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.252 0-2.265-1.014-2.265-2.265z" fill="#000"/>
+    </mask>
+</defs>
+  <g transform="translate(-24.62 -33.68) scale(1.4557)">
+
+    <!-- soft aura -->
+    <g fill="none" stroke-width="34" opacity="0.34" filter="url(#glow)" stroke-linecap="round">
+      <path d="M96.45 114.76 A128 128 0 0 1 303.55 114.76" stroke="#63c2ff"/>
+      <path d="M303.55 114.76 A128 128 0 0 1 200.00 318.00" stroke="#8fdc34"/>
+      <path d="M200.00 318.00 A128 128 0 0 1 96.45 114.76" stroke="#3f82f0"/>
+    </g>
+    <!-- segmented circular ring -->
+    <g fill="none" stroke-width="20" stroke-linecap="round">
+      <path d="M96.45 114.76 A128 128 0 0 1 303.55 114.76" stroke="url(#arcTop)"/>
+      <path d="M303.55 114.76 A128 128 0 0 1 200.00 318.00" stroke="url(#arcRight)"/>
+      <path d="M200.00 318.00 A128 128 0 0 1 96.45 114.76" stroke="url(#arcLeft)"/>
+    </g>
+    <g fill="url(#sparkle)">
+      <path d="M288 41C290.24 50.24 292.76 52.76 302 55C292.76 57.24 290.24 59.76 288 69C285.76 59.76 283.24 57.24 274 55C283.24 52.76 285.76 50.24 288 41Z" opacity="0.95"/>
+      <path d="M54 235C55.76 242.26 57.74 244.24 65 246C57.74 247.76 55.76 249.74 54 257C52.24 249.74 50.26 247.76 43 246C50.26 244.24 52.24 242.26 54 235Z" opacity="0.8"/>
+      <path d="M332 276C333.6 282.6 335.4 284.4 342 286C335.4 287.6 333.6 289.4 332 296C330.4 289.4 328.6 287.6 322 286C328.6 284.4 330.4 282.6 332 276Z" opacity="0.72"/>
+    </g>
+    <!-- trophy -->
+    <g filter="url(#shadow)">
+      <g fill="none" stroke="url(#trophyHandle)" stroke-width="10" stroke-linecap="round">
+        <path d="M150 158 C128 149 105 161 108 184 C111 205 136 214 166 203"/>
+        <path d="M250 158 C272 149 295 161 292 184 C289 205 264 214 234 203"/>
+      </g>
+      <path d="M191 221 H209 L212 238 H188 Z" fill="url(#trophyBase)"/>
+      <rect x="177" y="237" width="46" height="13" rx="4" fill="url(#trophyBase)"/>
+      <rect x="152" y="249" width="96" height="15" rx="6" fill="url(#trophyBase)"/>
+      <path d="M142 148 H258 C258 190 239 216 212 223 L188 223 C161 216 142 190 142 148 Z" fill="url(#trophyBowl)"/>
+      <rect x="134" y="136" width="132" height="15" rx="7.5" fill="url(#trophyRim)"/>
+      <path d="M200.00 160.00L204.23 171.18L216.17 171.75L206.85 179.22L209.99 190.75L200.00 184.20L190.01 190.75L193.15 179.22L183.83 171.75L195.77 171.18Z" fill="#0b1424"/>
+      <path d="M151 155 C152 180 159 197 173 209" fill="none" stroke="#fff" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round"/>
+      <path d="M142 139.5 H258" fill="none" stroke="#fff" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <!-- platform badges -->
+    <g filter="url(#shadow)">
+      <circle cx="96.446" cy="114.764" r="39" fill="#0b1322"/>
+      <circle cx="96.446" cy="114.764" r="35" fill="url(#steamBadge)"/>
+      <circle cx="96.446" cy="114.764" r="31" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.5"/>
+      <g transform="translate(71.49 89.80) scale(2.08)">
+        <circle cx="12" cy="12" r="11.4" fill="#fff" mask="url(#steamGlyphMask)"/>
+      </g>
+    </g>
+    <g filter="url(#shadow)">
+      <circle cx="303.554" cy="114.764" r="39" fill="#0b1322"/>
+      <circle cx="303.554" cy="114.764" r="35" fill="url(#xboxBadge)"/>
+      <circle cx="303.554" cy="114.764" r="31" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.5"/>
+      <g transform="translate(281.33 92.54) scale(0.505)">
+        <path d="M39.73 86.91c-6.628-.635-13.338-3.015-19.102-6.776-4.83-3.15-5.92-4.447-5.92-7.032 0-5.193 5.71-14.29 15.48-24.658 5.547-5.89 13.275-12.79 14.11-12.604 1.626.363 14.616 13.034 19.48 19 7.69 9.43 11.224 17.154 9.428 20.597-1.365 2.617-9.837 7.733-16.06 9.698-5.13 1.62-11.867 2.306-17.416 1.775zM8.184 67.703c-4.014-6.158-6.042-12.22-7.02-20.988-.324-2.895-.21-4.55.733-10.494 1.173-7.4 5.39-15.97 10.46-21.24 2.158-2.24 2.35-2.3 4.982-1.41 3.19 1.08 6.6 3.436 11.89 8.22l3.09 2.794-1.69 2.07c-7.828 9.61-16.09 23.24-19.2 31.67-1.69 4.58-2.37 9.18-1.64 11.095.49 1.294.04.812-1.61-1.714zm70.453 1.047c.397-1.936-.105-5.49-1.28-9.076-2.545-7.765-11.054-22.21-18.867-32.032l-2.46-3.092 2.662-2.443c3.474-3.19 5.886-5.1 8.49-6.723 2.053-1.28 4.988-2.413 6.25-2.413.777 0 3.516 2.85 5.726 5.95 3.424 4.8 5.942 10.63 7.218 16.69.825 3.92.894 12.3.133 16.21-.63 3.208-1.95 7.366-3.23 10.187-.97 2.113-3.36 6.218-4.41 7.554-.54.687-.54.686-.24-.796zM40.44 11.505C36.834 9.675 31.272 7.71 28.2 7.18c-1.076-.185-2.913-.29-4.08-.23-2.536.128-2.423-.004 1.643-1.925 3.38-1.597 6.2-2.536 10.03-3.34C40.098.78 48.193.77 52.43 1.663c4.575.965 9.964 2.97 13 4.84l.904.554-2.07-.104C60.148 6.745 54.15 8.408 47.71 11.54c-1.942.946-3.63 1.7-3.754 1.68-.123-.024-1.706-.795-3.52-1.715z" fill="#fff"/>
+      </g>
+    </g>
+    <g filter="url(#shadow)">
+      <circle cx="200" cy="318" r="39" fill="#0b1322"/>
+      <circle cx="200" cy="318" r="35" fill="url(#psBadge)"/>
+      <circle cx="200" cy="318" r="31" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.5"/>
+      <g transform="translate(178.64 296.64) scale(1.78)">
+        <path d="M8.985 2.596v17.548l3.915 1.261V6.688c0-.69.304-1.151.794-.991.636.181.76.814.76 1.505v5.876c2.441 1.193 4.362-.002 4.362-3.153 0-3.237-1.126-4.675-4.438-5.827-1.307-.448-3.728-1.186-5.393-1.502zm4.656 16.242l6.296-2.275c.715-.258.826-.625.246-.818-.586-.192-1.637-.139-2.357.123l-4.185 1.495v-2.385l.24-.085s1.201-.42 2.913-.615c1.696-.18 3.785.03 5.437.661 1.848.601 2.04 1.472 1.576 2.072-.473.612-1.649 1.055-1.649 1.055l-8.517 3.087v-2.318zM1.807 18.6c-1.9-.533-2.193-1.629-1.316-2.267.805-.585 2.198-1.028 2.198-1.028l5.768-2.058v2.364l-4.15 1.485c-.715.258-.826.625-.246.818.586.192 1.637.139 2.357-.123l2.039-.725v2.108c-.128.023-.272.045-.402.068-1.902.328-3.927.199-6.248-.642z" fill="#fff"/>
+      </g>
+    </g>
+  </g>
+
+  </g>
 </svg>

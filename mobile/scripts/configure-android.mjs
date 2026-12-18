@@ -42,6 +42,19 @@ if (changes.length > 0) {
   console.log('Android manifest already configured.');
 }
 
+const iconResDir = path.join(projectDir, 'resources', 'android');
+const androidResDir = path.join(projectDir, 'android', 'app', 'src', 'main', 'res');
+if (fs.existsSync(iconResDir)) {
+  for (const entry of fs.readdirSync(iconResDir, { withFileTypes: true })) {
+    fs.cpSync(
+      path.join(iconResDir, entry.name),
+      path.join(androidResDir, entry.name),
+      { recursive: true, force: true },
+    );
+  }
+  console.log('Android launcher icons applied.');
+}
+
 const rawVersion = (process.env.CPAK_ANDROID_VERSION || '').replace(/^v/, '');
 const versionMatch = /^(\d+)\.(\d+)\.(\d+)/.exec(rawVersion);
 if (versionMatch) {

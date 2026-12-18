@@ -77,6 +77,12 @@ test.describe('routing and application shell', () => {
     await expect(header).toContainText('steam library');
     await expect(mobileNav.getByRole('link', { name: 'Steam' })).toHaveAttribute('aria-current', 'page');
 
+    const logoLink = header.getByRole('link', { name: /Cross Platform Achievement Keeper home/i });
+    const logoBox = await logoLink.locator('img').boundingBox();
+    expect(logoBox).not.toBeNull();
+    expect(logoBox!.width).toBeCloseTo(44, 0);
+    expect(logoBox!.height).toBeCloseTo(44, 0);
+
     await mobileNav.getByRole('link', { name: 'PlayStation' }).click();
     await expect(page).toHaveURL(/\/playstation\/?(?:\?.*)?$/);
     await expect(header).toContainText('playstation library');
@@ -95,12 +101,19 @@ test.describe('routing and application shell', () => {
     await expect(header).toContainText('Edit profile');
   });
 
-  test('branding uses the new icon and full single-line application name', async ({ page }) => {
+  test('branding shows the emblem icon beside the wordmark and full application name', async ({ page }) => {
     await page.goto('/steam/?profileId=steam-1');
     const sidebar = page.locator('aside');
     const logoLink = sidebar.getByRole('link', { name: /Cross Platform Achievement Keeper home/i });
     await expect(logoLink).toBeVisible();
+    await expect(logoLink.locator('img')).toHaveCount(1);
     await expect(logoLink.locator('img')).toHaveAttribute('src', '/favicon.svg');
+    const logoBox = await logoLink.locator('img').boundingBox();
+    expect(logoBox).not.toBeNull();
+    expect(logoBox!.width).toBeGreaterThan(52);
+    expect(logoBox!.height).toBeGreaterThan(52);
+    await expect(logoLink.getByText('CPAK', { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('CPAK - Cross Platform Achievement Keeper');
     const tagline = logoLink.getByText('Cross Platform Achievement Keeper', { exact: true });
     await expect(tagline).toBeVisible();
     const box = await tagline.boundingBox();
