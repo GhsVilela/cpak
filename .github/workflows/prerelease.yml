@@ -252,7 +252,7 @@ jobs:
         run: |
           echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/cpak.keystore"
           export ANDROID_KEYSTORE="${RUNNER_TEMP}/cpak.keystore"
-          ./scripts/sign-apk.sh \
+          bash ./scripts/sign-apk.sh \
             "${{ steps.apk.outputs.path }}" \
             "cpak-${{ needs.prepare.outputs.version }}.apk"
 

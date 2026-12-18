@@ -176,7 +176,7 @@ export ANDROID_KEYSTORE=/path/to/cpak-release.keystore
 export ANDROID_KEY_ALIAS=cpak
 export ANDROID_KEYSTORE_PASSWORD=...
 export ANDROID_KEY_PASSWORD=...
-./scripts/sign-apk.sh \
+bash ./scripts/sign-apk.sh \
   android/app/build/outputs/apk/release/app-release-unsigned.apk \
   cpak.apk
 ```
