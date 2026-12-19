@@ -9,9 +9,7 @@ export interface CropRegion {
   height: number;
 }
 
-export type XboxIconCropDecision =
-  | { strategy: 'extract'; region: CropRegion }
-  | { strategy: 'attention' };
+export type XboxIconCropDecision = { strategy: 'extract'; region: CropRegion };
 
 interface Bounds {
   left: number;
@@ -20,14 +18,41 @@ interface Bounds {
   bottom: number;
 }
 
+interface Cluster extends Bounds {
+  area: number;
+}
+
+interface Candidate extends Cluster {
+  threshold: number;
+}
+
+interface CandidateGroup {
+  items: Candidate[];
+  rep: Bounds;
+}
+
 const ANALYSIS_MAX_DIMENSION = 320;
 const ALPHA_THRESHOLD = 16;
-const COLOR_THRESHOLD = 24;
-const BORDER_UNIFORMITY_MIN = 0.72;
+const ALPHA_OPAQUE_THRESHOLD = 250;
 const FULL_CANVAS_RATIO = 0.94;
-const MIN_CONTENT_AREA_RATIO = 0.0005;
-const CROP_PADDING_RATIO = 0.08;
 const NEAR_SQUARE_RATIO = 1.12;
+
+// Contrast thresholds from the border background color. Scanning several
+// levels lets dense backgrounds (patterns/textures) peel away until a compact
+// badge remains, while high-contrast badges persist across a stable range.
+const CONTRAST_THRESHOLDS = [24, 40, 56, 72, 88, 104, 120, 136, 152, 168, 184, 200, 216, 232] as const;
+const MIN_COMPONENT_AREA_RATIO = 0.0004;
+const CLUSTER_GAP_RATIO = 0.03;
+const MAX_BADGE_WIDTH_RATIO = 0.85;
+const MAX_BADGE_HEIGHT_RATIO = 0.9;
+const MAX_BADGE_BBOX_AREA_RATIO = 0.6;
+const MIN_BADGE_BBOX_AREA_RATIO = 0.0005;
+const MAX_FOREGROUND_RATIO = 0.65;
+const DOMINANT_CLUSTER_RATIO = 0.5;
+const GROUP_IOU_MIN = 0.72;
+const GROUP_STABILITY_MIN = 3;
+const CROP_PADDING_RATIO = 0.08;
+const CENTER_SNAP_RATIO = 0.05;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -41,6 +66,17 @@ export function centerSquareCrop(srcWidth: number, srcHeight: number): CropRegio
     width: side,
     height: side,
   };
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  values.sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)];
+}
+
+function medianEdge(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
 }
 
 function findAlphaBounds(
@@ -59,7 +95,7 @@ function findAlphaBounds(
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * channels;
       const alpha = channels >= 4 ? data[offset + 3] : 255;
-      if (alpha < 250) hasTransparency = true;
+      if (alpha < ALPHA_OPAQUE_THRESHOLD) hasTransparency = true;
       if (alpha > ALPHA_THRESHOLD) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -73,23 +109,18 @@ function findAlphaBounds(
   return { left: minX, top: minY, right: maxX + 1, bottom: maxY + 1 };
 }
 
-function median(values: number[]): number {
-  if (values.length === 0) return 0;
-  values.sort((a, b) => a - b);
-  return values[Math.floor(values.length / 2)];
-}
-
-function findBackgroundBounds(
+function findBorderMedianColor(
   data: Buffer,
   width: number,
   height: number,
   channels: number,
-): Bounds | null {
+): [number, number, number] {
   const red: number[] = [];
   const green: number[] = [];
   const blue: number[] = [];
   const addSample = (x: number, y: number): void => {
     const offset = (y * width + x) * channels;
+    if (channels >= 4 && data[offset + 3] <= ALPHA_THRESHOLD) return;
     red.push(data[offset]);
     green.push(data[offset + 1]);
     blue.push(data[offset + 2]);
@@ -104,58 +135,265 @@ function findBackgroundBounds(
     if (width > 1) addSample(width - 1, y);
   }
 
-  const bgR = median(red);
-  const bgG = median(green);
-  const bgB = median(blue);
-  const samples = red.length;
-  let uniformSamples = 0;
-  for (let index = 0; index < samples; index++) {
-    if (
-      Math.abs(red[index] - bgR) <= COLOR_THRESHOLD
-      && Math.abs(green[index] - bgG) <= COLOR_THRESHOLD
-      && Math.abs(blue[index] - bgB) <= COLOR_THRESHOLD
-    ) {
-      uniformSamples++;
+  return [median(red), median(green), median(blue)];
+}
+
+function buildContrastMap(
+  data: Buffer,
+  width: number,
+  height: number,
+  channels: number,
+): Uint8Array {
+  const [bgR, bgG, bgB] = findBorderMedianColor(data, width, height, channels);
+  const diff = new Uint8Array(width * height);
+  for (let index = 0; index < width * height; index++) {
+    const offset = index * channels;
+    if (channels >= 4 && data[offset + 3] <= ALPHA_THRESHOLD) continue;
+    const distance = Math.max(
+      Math.abs(data[offset] - bgR),
+      Math.abs(data[offset + 1] - bgG),
+      Math.abs(data[offset + 2] - bgB),
+    );
+    diff[index] = distance > 255 ? 255 : distance;
+  }
+  return diff;
+}
+
+function extractClusters(
+  diff: Uint8Array,
+  width: number,
+  height: number,
+  threshold: number,
+  minArea: number,
+  gap: number,
+): { foregroundCount: number; clusters: Cluster[] } {
+  const pixelCount = width * height;
+  const mask = new Uint8Array(pixelCount);
+  let foregroundCount = 0;
+  for (let index = 0; index < pixelCount; index++) {
+    if (diff[index] > threshold) {
+      mask[index] = 1;
+      foregroundCount++;
     }
   }
-  if (samples === 0 || uniformSamples / samples < BORDER_UNIFORMITY_MIN) return null;
+  if (foregroundCount === 0) return { foregroundCount, clusters: [] };
 
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-  let contentPixels = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const offset = (y * width + x) * channels;
-      if (channels >= 4 && data[offset + 3] <= ALPHA_THRESHOLD) continue;
-      const diff = Math.max(
-        Math.abs(data[offset] - bgR),
-        Math.abs(data[offset + 1] - bgG),
-        Math.abs(data[offset + 2] - bgB),
-      );
-      if (diff <= COLOR_THRESHOLD) continue;
-      contentPixels++;
+  const seen = new Uint8Array(pixelCount);
+  const stack = new Int32Array(pixelCount);
+  const components: Cluster[] = [];
+
+  for (let start = 0; start < pixelCount; start++) {
+    if (!mask[start] || seen[start]) continue;
+    let stackSize = 0;
+    stack[stackSize++] = start;
+    seen[start] = 1;
+    let area = 0;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+
+    while (stackSize > 0) {
+      const current = stack[--stackSize];
+      const x = current % width;
+      const y = (current / width) | 0;
+      area++;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
+
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const neighbor = ny * width + nx;
+          if (mask[neighbor] && !seen[neighbor]) {
+            seen[neighbor] = 1;
+            stack[stackSize++] = neighbor;
+          }
+        }
+      }
+    }
+
+    if (area >= minArea) {
+      components.push({ area, left: minX, top: minY, right: maxX + 1, bottom: maxY + 1 });
     }
   }
 
-  if (contentPixels === 0 || maxX < minX || maxY < minY) return null;
-  if (contentPixels / (width * height) > 0.75) return null;
-  return { left: minX, top: minY, right: maxX + 1, bottom: maxY + 1 };
+  if (components.length === 0) return { foregroundCount, clusters: [] };
+
+  // Merge nearby fragments (for example badge outline pieces, numerals and
+  // symbols) without dilating the measured bounding box.
+  const parent = Array.from({ length: components.length }, (_, index) => index);
+  const find = (value: number): number => {
+    let root = value;
+    while (parent[root] !== root) {
+      parent[root] = parent[parent[root]];
+      root = parent[root];
+    }
+    return root;
+  };
+  const union = (a: number, b: number): void => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
+
+  for (let i = 0; i < components.length; i++) {
+    for (let j = i + 1; j < components.length; j++) {
+      const a = components[i];
+      const b = components[j];
+      if (
+        a.left - gap <= b.right
+        && b.left - gap <= a.right
+        && a.top - gap <= b.bottom
+        && b.top - gap <= a.bottom
+      ) {
+        union(i, j);
+      }
+    }
+  }
+
+  const merged = new Map<number, Cluster>();
+  for (let index = 0; index < components.length; index++) {
+    const root = find(index);
+    const component = components[index];
+    const current = merged.get(root);
+    if (!current) {
+      merged.set(root, { ...component });
+    } else {
+      current.area += component.area;
+      current.left = Math.min(current.left, component.left);
+      current.top = Math.min(current.top, component.top);
+      current.right = Math.max(current.right, component.right);
+      current.bottom = Math.max(current.bottom, component.bottom);
+    }
+  }
+
+  const clusters = [...merged.values()].sort((a, b) => b.area - a.area);
+  return { foregroundCount, clusters };
 }
 
-function isUsefulBounds(bounds: Bounds, width: number, height: number): boolean {
+function isValidBadgeCluster(cluster: Cluster, width: number, height: number): boolean {
+  const boxWidth = cluster.right - cluster.left;
+  const boxHeight = cluster.bottom - cluster.top;
+  if (boxWidth <= 0 || boxHeight <= 0) return false;
+  if (boxWidth / width > MAX_BADGE_WIDTH_RATIO) return false;
+  if (boxHeight / height > MAX_BADGE_HEIGHT_RATIO) return false;
+  const boxAreaRatio = (boxWidth * boxHeight) / (width * height);
+  if (boxAreaRatio > MAX_BADGE_BBOX_AREA_RATIO || boxAreaRatio < MIN_BADGE_BBOX_AREA_RATIO) return false;
+  return cluster.area / (width * height) <= MAX_FOREGROUND_RATIO;
+}
+
+function intersectionOverUnion(a: Bounds, b: Bounds): number {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const right = Math.min(a.right, b.right);
+  const bottom = Math.min(a.bottom, b.bottom);
+  if (right <= left || bottom <= top) return 0;
+  const intersection = (right - left) * (bottom - top);
+  const areaA = (a.right - a.left) * (a.bottom - a.top);
+  const areaB = (b.right - b.left) * (b.bottom - b.top);
+  return intersection / (areaA + areaB - intersection);
+}
+
+function detectForegroundBounds(
+  data: Buffer,
+  width: number,
+  height: number,
+  channels: number,
+): Bounds | null {
+  const diff = buildContrastMap(data, width, height, channels);
+  const pixelCount = width * height;
+  const minArea = Math.max(8, Math.round(MIN_COMPONENT_AREA_RATIO * pixelCount));
+  const gap = Math.max(2, Math.round(CLUSTER_GAP_RATIO * Math.min(width, height)));
+
+  // Fast path for a compact foreground object on a uniform/matte background.
+  // This preserves soft-edged artwork (such as a shaded sphere) that loses
+  // its outline at higher contrast thresholds.
+  const lowest = extractClusters(diff, width, height, CONTRAST_THRESHOLDS[0], minArea, gap);
+  if (lowest.clusters.length > 0 && lowest.foregroundCount / pixelCount <= MAX_FOREGROUND_RATIO) {
+    const top = lowest.clusters[0];
+    if (
+      isValidBadgeCluster(top, width, height)
+      && top.area / lowest.foregroundCount >= DOMINANT_CLUSTER_RATIO
+    ) {
+      return top;
+    }
+  }
+
+  const candidates: Candidate[] = [];
+  for (let index = 1; index < CONTRAST_THRESHOLDS.length; index++) {
+    const threshold = CONTRAST_THRESHOLDS[index];
+    const { foregroundCount, clusters } = extractClusters(diff, width, height, threshold, minArea, gap);
+    if (clusters.length === 0) continue;
+    if (foregroundCount / pixelCount > MAX_FOREGROUND_RATIO) continue;
+    const top = clusters[0];
+    if (!isValidBadgeCluster(top, width, height)) continue;
+    if (top.area / foregroundCount < DOMINANT_CLUSTER_RATIO) continue;
+    candidates.push({ ...top, threshold });
+  }
+
+  // Follow the same object across thresholds and use the median bounds of its
+  // stable group. Full-bleed illustrations produce only short-lived fragments
+  // and are rejected by GROUP_STABILITY_MIN, falling back to a center crop.
+  const groups: CandidateGroup[] = [];
+  for (const candidate of candidates) {
+    let bestGroup: CandidateGroup | null = null;
+    let bestOverlap = 0;
+    for (const group of groups) {
+      const overlap = intersectionOverUnion(candidate, group.rep);
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        bestGroup = group;
+      }
+    }
+    if (bestGroup && bestOverlap >= GROUP_IOU_MIN) {
+      bestGroup.items.push(candidate);
+      bestGroup.rep = {
+        left: medianEdge(bestGroup.items.map((item) => item.left)),
+        top: medianEdge(bestGroup.items.map((item) => item.top)),
+        right: medianEdge(bestGroup.items.map((item) => item.right)),
+        bottom: medianEdge(bestGroup.items.map((item) => item.bottom)),
+      };
+    } else {
+      groups.push({ items: [candidate], rep: { ...candidate } });
+    }
+  }
+
+  let bestGroup: CandidateGroup | null = null;
+  let bestGroupArea = 0;
+  for (const group of groups) {
+    if (group.items.length < GROUP_STABILITY_MIN) continue;
+    const groupArea = group.items.reduce((sum, item) => sum + item.area, 0);
+    if (
+      !bestGroup
+      || group.items.length > bestGroup.items.length
+      || (group.items.length === bestGroup.items.length && groupArea > bestGroupArea)
+    ) {
+      bestGroup = group;
+      bestGroupArea = groupArea;
+    }
+  }
+  if (!bestGroup) return null;
+
+  return {
+    left: medianEdge(bestGroup.items.map((item) => item.left)),
+    top: medianEdge(bestGroup.items.map((item) => item.top)),
+    right: medianEdge(bestGroup.items.map((item) => item.right)),
+    bottom: medianEdge(bestGroup.items.map((item) => item.bottom)),
+  };
+}
+
+function isUsefulAlphaBounds(bounds: Bounds, width: number, height: number): boolean {
   const boxWidth = bounds.right - bounds.left;
   const boxHeight = bounds.bottom - bounds.top;
   if (boxWidth <= 0 || boxHeight <= 0) return false;
-  const widthRatio = boxWidth / width;
-  const heightRatio = boxHeight / height;
-  if (widthRatio >= FULL_CANVAS_RATIO && heightRatio >= FULL_CANVAS_RATIO) return false;
-  return (boxWidth * boxHeight) / (width * height) >= MIN_CONTENT_AREA_RATIO;
+  if (boxWidth / width >= FULL_CANVAS_RATIO && boxHeight / height >= FULL_CANVAS_RATIO) return false;
+  return (boxWidth * boxHeight) / (width * height) >= MIN_BADGE_BBOX_AREA_RATIO;
 }
 
 function cropAroundBounds(
@@ -190,9 +428,10 @@ function cropAroundBounds(
 
 /**
  * Choose a square crop for an Xbox achievement icon. Xbox One/Series assets
- * are 1920x1080 PNGs where the badge can be placed off-center; detect the
- * artwork area on a small copy and crop around it. Full-bleed artwork falls
- * back to Sharp's attention crop.
+ * are 1920x1080 PNGs where the badge can be placed off-center over a flat,
+ * textured, or full-bleed background. Detect a compact foreground badge on a
+ * small analysis copy; centered badges and full-bleed illustrations keep the
+ * exact center square instead of Sharp's unpredictable attention crop.
  */
 export async function determineXboxIconCrop(
   sharpFactory: SharpFactory,
@@ -222,15 +461,33 @@ export async function determineXboxIconCrop(
     const height = info.height || analysisHeight;
     const channels = info.channels || 4;
 
-    const detected = findAlphaBounds(data, width, height, channels)
-      ?? findBackgroundBounds(data, width, height, channels);
-    if (detected && isUsefulBounds(detected, width, height)) {
+    const alphaBounds = findAlphaBounds(data, width, height, channels);
+    let bounds: Bounds | null = null;
+    if (alphaBounds && isUsefulAlphaBounds(alphaBounds, width, height)) {
+      bounds = alphaBounds;
+    }
+    if (!bounds) {
+      bounds = detectForegroundBounds(data, width, height, channels);
+    }
+
+    if (bounds) {
+      const scaleX = srcWidth / width;
+      const scaleY = srcHeight / height;
+      const centerX = ((bounds.left + bounds.right) / 2) * scaleX;
+      const centerY = ((bounds.top + bounds.bottom) / 2) * scaleY;
+      const maxSide = Math.max(1, Math.min(srcWidth, srcHeight));
+      const isCentered = Math.abs(centerX - srcWidth / 2) <= maxSide * CENTER_SNAP_RATIO
+        && Math.abs(centerY - srcHeight / 2) <= maxSide * CENTER_SNAP_RATIO;
+      if (isCentered) {
+        return { strategy: 'extract', region: centerSquareCrop(srcWidth, srcHeight) };
+      }
       return {
         strategy: 'extract',
-        region: cropAroundBounds(detected, width, height, srcWidth, srcHeight),
+        region: cropAroundBounds(bounds, width, height, srcWidth, srcHeight),
       };
     }
-    return { strategy: 'attention' };
+
+    return { strategy: 'extract', region: centerSquareCrop(srcWidth, srcHeight) };
   } catch {
     return { strategy: 'extract', region: centerSquareCrop(srcWidth, srcHeight) };
   }

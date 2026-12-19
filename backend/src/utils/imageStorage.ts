@@ -28,7 +28,7 @@ async function getSharp(): Promise<SharpFactory> {
 }
 
 const IMAGES_BASE_DIR = config.IMAGES_DIR;
-const XBOX_ICON_CROP_VERSION = 'v2';
+const XBOX_ICON_CROP_VERSION = 'v3';
 
 export type ImageType = 'icon' | 'iconGray' | 'grid' | 'header' | 'capsule' | 'hero';
 
@@ -61,12 +61,14 @@ export class ImageStorage {
     imageType: ImageType,
     keepFilename: string,
   ): Promise<void> {
-    const legacyPrefix = `${this.sanitizeFilename(achievementId)}_${imageType}.`;
+    const basePrefix = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+    const escapedPrefix = basePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const cachePattern = new RegExp(`^${escapedPrefix}(?:_v\\d+)?\\.[^.]+$`);
     try {
       const entries = await fs.promises.readdir(gameDir);
       await Promise.all(
         entries
-          .filter((entry) => entry.startsWith(legacyPrefix) && entry !== keepFilename)
+          .filter((entry) => entry !== keepFilename && cachePattern.test(entry))
           .map((entry) => fs.promises.rm(path.join(gameDir, entry), { force: true }).catch(() => undefined)),
       );
     } catch {
@@ -284,8 +286,8 @@ export class ImageStorage {
 
       // Xbox achievement icons: find the artwork on modern 1920×1080 canvases
       // and crop a square around it instead of assuming the badge is centered.
-      // Full-bleed art falls back to Sharp's attention crop. The result is
-      // encoded as WebP (quality 85) to keep storage small.
+      // Centered badges and full-bleed art use a plain center square crop. The
+      // result is encoded as WebP (quality 85) to keep storage small.
       if (this.isXboxAchievementIcon(platform, achievementId, imageType)) {
         try {
           const sharpFactory = await getSharp();
@@ -302,20 +304,16 @@ export class ImageStorage {
               srcW,
               srcH,
               strategy: decision.strategy,
-              crop: decision.strategy === 'extract' ? decision.region : undefined,
+              crop: decision.region,
             },
             'Cropping Xbox achievement icon',
           );
 
-          let pipeline = sharpFactory(fileBuffer);
-          if (decision.strategy === 'extract') {
-            pipeline = pipeline
-              .extract(decision.region)
-              .resize(512, 512, { fit: 'inside', withoutEnlargement: true });
-          } else {
-            pipeline = pipeline.resize(512, 512, { fit: 'cover', position: 'attention' });
-          }
-          fileBuffer = await pipeline.webp({ quality: 85 }).toBuffer();
+          fileBuffer = await sharpFactory(fileBuffer)
+            .extract(decision.region)
+            .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 85 })
+            .toBuffer();
           ext = '.webp';
         } catch (resizeErr) {
           logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, 'Failed to crop/resize Xbox icon, storing original');
