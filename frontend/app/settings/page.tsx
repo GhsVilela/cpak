@@ -6,6 +6,7 @@ import { apiClient } from '../../services/apiClient';
 import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSyncControls from '../../components/ProfileSyncControls';
 import SchedulerSettings from '../../components/SchedulerSettings';
+import DesktopSettings from '../../components/DesktopSettings';
 import Toast from '../../components/Toast';
 import BackupProgressModal from '../../components/BackupProgressModal';
 import RestoreProgressModal from '../../components/RestoreProgressModal';
@@ -1000,6 +1001,9 @@ export default function SettingsPage() {
 
       {/* Settings Components */}
       <div className="space-y-6 mb-6">
+        {/* Desktop App Settings */}
+        <DesktopSettings onNotify={showToast} />
+
         {/* Scheduler Settings */}
         <SchedulerSettings
           values={{

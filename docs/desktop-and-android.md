@@ -46,15 +46,25 @@ The layout is compatible with the Docker container:
 ```text
 data/
 ├─ cpak.sqlite
+├─ desktop-settings.json
 ├─ images/
 ├─ backups/
 ├─ logs/
 └─ encryption.key
 ```
 
+`desktop-settings.json` stores desktop-shell preferences such as **Start with Windows** and **Close to tray**.
+
 Desktop builds before this SQLite release stored data in a bundled MongoDB database under `data/db/`. That database is no longer opened automatically. To keep existing desktop data, use the old build's **Export** action (or a full backup) and import it in the new build before removing `data/db/`.
 
 `encryption.key` is generated automatically. Installed builds protect it with the OS credential store when Electron safeStorage is available. Portable mode (`PORTABLE_EXECUTABLE_DIR` or `CPAK_DATA_DIR`) stores it with `0600` permissions instead, so the data folder can be moved between machines. Set `CPAK_ENCRYPTION_KEY` (or `ENCRYPTION_KEY`) to reuse an existing key when restoring encrypted Docker data. Keep that environment variable set on every launch if you rely on it; otherwise CPAK will generate a different key.
+
+### Startup and tray behavior
+
+- **Start with Windows** (Windows packaged builds): registers CPAK in the per-user Windows startup entry and launches it with `--hidden`, so the window stays in the system tray while the backend and sync scheduler run.
+- **Close to tray** (opt-in, default off): closing the window hides CPAK to the tray instead of exiting. Use **Quit** from the tray menu to shut down CPAK and its backend completely.
+- The automatic sync scheduler only runs while the CPAK process is alive. Starting with Windows helps after sign-in, but CPAK still needs to be running (normally hidden in the tray) for scheduled syncs to execute. Closing CPAK from the tray or ending its process stops scheduling.
+- If the portable folder is moved, launching CPAK again refreshes the Windows startup entry path when **Start with Windows** is enabled.
 
 ### Single-instance and ports
 

@@ -470,7 +470,7 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
     expect(platinum.compareDocumentPosition(finale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows an unlocked padlock for unlocked trophies without an icon', async () => {
+  it('shows an unlocked checkmark for unlocked trophies without an icon', async () => {
     mockApiGet.mockImplementation((path: string) => {
       if (path.includes('/games/')) return Promise.resolve(mockGame);
       if (path.includes('/achievements')) {
@@ -490,6 +490,7 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
     const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
     const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
     expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).toContain('text-emerald-400');
     expect(lockedCard?.querySelector('[data-icon="locked"]')).not.toBeNull();
   });
 });

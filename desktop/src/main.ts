@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell, Tray } from 'electron';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -8,10 +8,21 @@ import { assertRuntimeFiles, ensureDataDirs, getRuntimePaths, RuntimePaths } fro
 import { startProxy } from './proxy';
 import { ManagedProcess } from './sidecars/managed';
 import { startBackend } from './sidecars/backend';
-import { createTray } from './tray';
+import { createTray, updateTrayMenu, TrayOptions } from './tray';
+import {
+  DesktopPreferences,
+  loadDesktopPreferences,
+  saveDesktopPreferences,
+} from './preferences';
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let runtimePaths: RuntimePaths | null = null;
+let desktopPreferences: DesktopPreferences = {
+  startWithWindows: false,
+  closeToTray: false,
+};
+let isQuitting = false;
 let proxyServer: http.Server | null = null;
 let sidecars: ManagedProcess[] = [];
 let shutdownPromise: Promise<void> | null = null;
@@ -110,10 +121,115 @@ function setSplashStatus(message: string, hint = ''): void {
   }
 }
 
-function createWindow(runtime: RuntimePaths): void {
-  const iconPath = runtime.isPackaged
+function getIconPath(runtime: RuntimePaths): string {
+  return runtime.isPackaged
     ? path.join(runtime.resourcesDir, 'icon.png')
     : path.join(runtime.repoRoot, 'desktop', 'build', 'icon.png');
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function applyLoginItemSettings(runtime: RuntimePaths): void {
+  if (process.platform !== 'win32' || !runtime.isPackaged) return;
+
+  if (desktopPreferences.startWithWindows) {
+    app.setLoginItemSettings({
+      openAtLogin: true,
+      path: process.execPath,
+      args: ['--hidden'],
+      name: 'CPAK',
+    });
+  } else {
+    app.setLoginItemSettings({
+      openAtLogin: false,
+      name: 'CPAK',
+    });
+  }
+}
+
+function getTrayOptions(runtime: RuntimePaths): TrayOptions {
+  return {
+    iconPath: getIconPath(runtime),
+    preferences: desktopPreferences,
+    showStartWithWindows: process.platform === 'win32',
+    startWithWindowsAvailable: runtime.isPackaged && process.platform === 'win32',
+    onOpen: showMainWindow,
+    onOpenDataDir: () => void shell.openPath(runtime.dataDir),
+    onOpenLogs: () => void shell.openPath(runtime.logsDir),
+    onToggleStartWithWindows: (enabled) => {
+      void handlePreferenceUpdate(runtime, { startWithWindows: enabled });
+    },
+    onToggleCloseToTray: (enabled) => {
+      void handlePreferenceUpdate(runtime, { closeToTray: enabled });
+    },
+    onQuit: () => app.quit(),
+  };
+}
+
+function refreshTrayMenu(): void {
+  if (!tray || !runtimePaths) return;
+  updateTrayMenu(tray, getTrayOptions(runtimePaths));
+}
+
+function updateDesktopPreferences(
+  runtime: RuntimePaths,
+  updates: Partial<DesktopPreferences>,
+): DesktopPreferences {
+  desktopPreferences = saveDesktopPreferences(runtime.dataDir, updates);
+  applyLoginItemSettings(runtime);
+  refreshTrayMenu();
+  return desktopPreferences;
+}
+
+async function handlePreferenceUpdate(
+  runtime: RuntimePaths,
+  updates: Partial<DesktopPreferences>,
+): Promise<void> {
+  try {
+    updateDesktopPreferences(runtime, updates);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logStartup(runtime, `failed to update desktop preferences: ${message}`);
+    dialog.showErrorBox('Failed to update desktop settings', message);
+  }
+}
+
+function isDesktopPreferencesUpdate(value: unknown): value is Partial<DesktopPreferences> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const allowedKeys = new Set(['startWithWindows', 'closeToTray']);
+  return Object.entries(value).every(
+    ([key, entry]) => allowedKeys.has(key) && typeof entry === 'boolean',
+  );
+}
+
+function registerIpcHandlers(runtime: RuntimePaths): void {
+  ipcMain.handle('desktop:get-info', () => ({
+    preferences: desktopPreferences,
+    platform: process.platform,
+    isPackaged: runtime.isPackaged,
+  }));
+
+  ipcMain.handle('desktop:update-preferences', (_event, updates: unknown) => {
+    if (!isDesktopPreferencesUpdate(updates)) {
+      throw new Error('Invalid desktop settings update.');
+    }
+    if (
+      updates.startWithWindows === true
+      && (process.platform !== 'win32' || !runtime.isPackaged)
+    ) {
+      throw new Error('Start with Windows is only available in the installed Windows app.');
+    }
+    return updateDesktopPreferences(runtime, updates);
+  });
+}
+
+function createWindow(runtime: RuntimePaths, startHidden = false): void {
+  const iconPath = getIconPath(runtime);
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -126,13 +242,27 @@ function createWindow(runtime: RuntimePaths): void {
     icon: iconPath,
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    if (!startHidden) mainWindow?.show();
+  });
+  mainWindow.on('close', (event) => {
+    if (isQuitting || !desktopPreferences.closeToTray) return;
+    event.preventDefault();
+    mainWindow?.hide();
+  });
+  mainWindow.on('query-session-end', () => {
+    isQuitting = true;
+  });
+  mainWindow.on('session-end', () => {
+    isQuitting = true;
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -170,18 +300,11 @@ function createWindow(runtime: RuntimePaths): void {
       setSplashStatus(splashStatus.message, splashStatus.hint);
     }
   });
-  tray = createTray({
-    iconPath,
-    onOpen: () => {
-      if (!mainWindow) return;
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    },
-    onOpenDataDir: () => void shell.openPath(runtime.dataDir),
-    onOpenLogs: () => void shell.openPath(runtime.logsDir),
-    onQuit: () => app.quit(),
-  });
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+  tray = createTray(getTrayOptions(runtime));
 }
 
 async function resolveProxyPort(): Promise<number> {
@@ -208,11 +331,19 @@ async function resolveProxyPort(): Promise<number> {
 
 async function bootstrap(): Promise<void> {
   const runtime = getRuntimePaths();
+  runtimePaths = runtime;
+  const startHidden = process.argv.includes('--hidden');
   setSplashStatus('Preparing CPAK...', 'Checking application files');
   ensureDataDirs(runtime);
   assertRuntimeFiles(runtime);
-  createWindow(runtime);
-  logStartup(runtime, 'splash window created');
+  desktopPreferences = loadDesktopPreferences(runtime.dataDir);
+  applyLoginItemSettings(runtime);
+  registerIpcHandlers(runtime);
+  createWindow(runtime, startHidden);
+  logStartup(
+    runtime,
+    `splash window created (hidden=${startHidden}, startWithWindows=${desktopPreferences.startWithWindows}, closeToTray=${desktopPreferences.closeToTray})`,
+  );
 
   try {
     setSplashStatus('Starting the API service...', 'Checking local ports');
@@ -276,13 +407,15 @@ async function bootstrap(): Promise<void> {
     logStartup(runtime, 'loopback proxy ready');
 
     if (!mainWindow) {
-      createWindow(runtime);
+      createWindow(runtime, startHidden);
     }
     setSplashStatus('Opening CPAK...', 'Loading your library');
     const appUrl = `http://127.0.0.1:${proxyPort}/`;
     await mainWindow!.loadURL(appUrl);
-    mainWindow!.show();
-    logStartup(runtime, 'application window loaded');
+    if (!startHidden) {
+      mainWindow!.show();
+    }
+    logStartup(runtime, `application window loaded (hidden=${startHidden})`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     dialog.showErrorBox(
@@ -326,10 +459,7 @@ if (!app.requestSingleInstanceLock()) {
   process.on('SIGTERM', () => app.quit());
 
   app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
+    showMainWindow();
   });
 
   app.whenReady().then(bootstrap).catch((error: unknown) => {
@@ -339,10 +469,12 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => {
+    if (!isQuitting && desktopPreferences.closeToTray) return;
     app.quit();
   });
 
   app.on('before-quit', (event) => {
+    isQuitting = true;
     if (shutdownComplete) return;
     event.preventDefault();
     void shutdown().finally(() => {
