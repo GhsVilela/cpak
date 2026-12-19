@@ -423,8 +423,9 @@ cpak/
 - `GET /api/sync/runs/:id` - Get specific sync run details
 
 ### Games
-- `GET /api/games` - List games (supports `?platform=&profileId=&onlyCompleted=&excludeHidden=&limit=&offset=&sortBy=&sortOrder=&device=&search=`)
-  - Pagination metadata includes platform aggregates: `totalAchievementsUnlocked`, `averageCompletionPercent`, `completedGamesTotal`, `completedGroupsTotal`, `rareAchievementsTotal`, `mythicAchievementsUnlocked` and `trophySummary`.
+- `GET /api/games` - List games (supports `?platform=&profileId=&onlyCompleted=&excludeHidden=&limit=&offset=&sortBy=&sortOrder=&device=&search=&includeStats=`)
+  - Pagination metadata includes platform aggregates: `totalAchievementsUnlocked`, `averageCompletionPercent`, `completedGamesTotal`, `completedGroupsTotal`, `rareAchievementsTotal`, `mythicAchievementsUnlocked` and `trophySummary`. Pass `includeStats=false` to skip profile-wide aggregates for faster list updates.
+- `GET /api/games/summary` - Lightweight profile summary stats (supports `?platform=&profileId=&device=&excludeHidden=`) without loading game rows.
 - `GET /api/games/:id` - Get specific game
 - `PATCH /api/games/:id` - Update game (custom title)
 - `PATCH /api/games/:id/images/:imageType` - Upload custom game image (icon, hero, capsule)

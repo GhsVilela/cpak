@@ -54,6 +54,7 @@ export async function registerRoutes(fastify: FastifyInstance) {
 
   // Games API
   fastify.get('/games', lazyHandler(gamesRoutes, 'getGames'));
+  fastify.get('/games/summary', lazyHandler(gamesRoutes, 'getGameSummary'));
   fastify.get('/games/:id', lazyHandler(gamesRoutes, 'getGameById'));
   fastify.patch('/games/:id', lazyHandler(gamesRoutes, 'updateGameTitle'));
   fastify.patch('/games/:id/images/:imageType', lazyHandler(gamesRoutes, 'uploadGameImage'));

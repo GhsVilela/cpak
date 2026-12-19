@@ -28,6 +28,15 @@ beforeEach(() => {
         { _id: 'p1', platform: 'steam', profileId: 'steam-123', displayName: 'SteamUser' },
       ]);
     }
+    if (path.includes('/games/summary')) {
+      return Promise.resolve({
+        totalAchievementsUnlocked: 570,
+        completedGroupsTotal: 3,
+        completedGamesTotal: 2,
+        averageCompletionPercent: 64.5,
+        rareAchievementsTotal: 8,
+      });
+    }
     if (path.includes('/games')) {
       return Promise.resolve({
         data: [
@@ -107,6 +116,24 @@ describe('Steam page — app/steam/page.tsx', () => {
     expect(screen.queryByText('Steam collection')).not.toBeInTheDocument();
   });
 
+
+  it('loads base stats from the summary endpoint and disables list stats', async () => {
+    getMock.mockClear();
+    const { default: SteamPage } = await import('../../app/steam/page');
+    render(<SteamPage />);
+    await waitFor(() => {
+      expect(getMock.mock.calls.some(([path]) => String(path).startsWith('/games/summary?'))).toBe(true);
+      expect(getMock.mock.calls.some(([path]) => (
+        String(path).startsWith('/games?') && String(path).includes('includeStats=false')
+      ))).toBe(true);
+    });
+    const paths = getMock.mock.calls.map(([path]) => String(path));
+    expect(paths.some((path) => {
+      if (!path.startsWith('/games?')) return false;
+      return new URLSearchParams(path.split('?')[1]).get('limit') === '1';
+    })).toBe(false);
+  });
+
   it('shows completed games, completed groups, average completion and rare achievements', async () => {
     getMock.mockImplementation((path: string) => {
       if (path.startsWith('/profiles')) {
@@ -114,19 +141,23 @@ describe('Steam page — app/steam/page.tsx', () => {
           { _id: 'p1', platform: 'steam', profileId: 'steam-123', displayName: 'SteamUser' },
         ]);
       }
+      if (path.includes('/games/summary')) {
+        return Promise.resolve({
+          totalAchievementsUnlocked: 570,
+          completedGamesTotal: 12,
+          completedGroupsTotal: 34,
+          averageCompletionPercent: 42.5,
+          rareAchievementsTotal: 7,
+        });
+      }
       if (path.includes('/games')) {
         return Promise.resolve({
           data: [],
           pagination: {
             total: 0,
-            limit: 1,
+            limit: 100,
             offset: 0,
             hasMore: false,
-            totalAchievementsUnlocked: 570,
-            completedGamesTotal: 12,
-            completedGroupsTotal: 34,
-            averageCompletionPercent: 42.5,
-            rareAchievementsTotal: 7,
           },
         });
       }
@@ -435,7 +466,7 @@ describe('Steam page — app/steam/page.tsx', () => {
           { _id: 'p1', platform: 'steam', profileId: 'steam-123', displayName: 'SteamUser' },
         ]);
       }
-      if (path.includes('/games') && path.includes('limit=1')) {
+      if (path.includes('/games/summary')) {
         return baseStatsPromise;
       }
       if (path.includes('/games')) {
@@ -472,18 +503,11 @@ describe('Steam page — app/steam/page.tsx', () => {
 
     await act(async () => {
       resolveBaseStats({
-        data: [],
-        pagination: {
-          total: 0,
-          limit: 1,
-          offset: 0,
-          hasMore: false,
-          totalAchievementsUnlocked: 570,
-          completedGroupsTotal: 3,
-          completedGamesTotal: 2,
-          averageCompletionPercent: 64.5,
-          rareAchievementsTotal: 8,
-        },
+        totalAchievementsUnlocked: 570,
+        completedGroupsTotal: 3,
+        completedGamesTotal: 2,
+        averageCompletionPercent: 64.5,
+        rareAchievementsTotal: 8,
       });
     });
 

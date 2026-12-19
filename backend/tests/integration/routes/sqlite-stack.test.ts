@@ -207,4 +207,37 @@ describe('SQLite storage across games, achievements and sync routes', () => {
     expect(runs.json()).toHaveLength(1);
     expect(runs.json()[0].profileId.displayName).toBe('Steam User');
   });
+
+  it('returns a profile summary and omits summary work when includeStats=false', async () => {
+    const summaryRes = await app.inject({
+      method: 'GET',
+      url: `/api/games/summary?platform=steam&profileId=${profileId}`,
+    });
+    expect(summaryRes.statusCode).toBe(200);
+    expect(summaryRes.json()).toMatchObject({
+      platform: 'steam',
+      profileId,
+      totalGames: 1,
+      totalAchievementsUnlocked: 1,
+      completedGamesTotal: 0,
+      completedGroupsTotal: 0,
+      completedTotal: 0,
+      averageCompletionPercent: 50,
+      rareAchievementsTotal: 1,
+    });
+
+    const listRes = await app.inject({
+      method: 'GET',
+      url: `/api/games?platform=steam&profileId=${profileId}&includeStats=false`,
+    });
+    expect(listRes.statusCode).toBe(200);
+    const listBody = listRes.json();
+    expect(listBody.data[0]).toMatchObject({
+      baseGameAchievementsTotal: 2,
+      baseGameAchievementsUnlocked: 1,
+    });
+    expect(listBody.pagination.total).toBe(1);
+    expect(listBody.pagination).not.toHaveProperty('rareAchievementsTotal');
+    expect(listBody.pagination).not.toHaveProperty('averageCompletionPercent');
+  });
 });

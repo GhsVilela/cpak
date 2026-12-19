@@ -55,6 +55,10 @@ interface GamesResponse {
   };
 }
 
+interface GameSummary {
+  trophySummary?: TrophySummary;
+}
+
 interface SyncStatus {
   current?: {
     operationId: string;
@@ -337,11 +341,11 @@ function PlayStationPageContent() {
     if (!profileId) return;
     const requestId = ++baseStatsRequestRef.current;
     try {
-      const res = await apiClient.get<GamesResponse>(
-        `/games?platform=playstation&profileId=${profileId}&limit=1&offset=0`
+      const res = await apiClient.get<GameSummary>(
+        `/games/summary?platform=playstation&profileId=${profileId}`
       );
       if (requestId !== baseStatsRequestRef.current) return;
-      setBaseTrophySummary(res.pagination.trophySummary);
+      setBaseTrophySummary(res.trophySummary);
     } catch {
       // ignore
     } finally {
@@ -488,6 +492,7 @@ function PlayStationPageContent() {
       if (!effectiveShowHidden) params.append('excludeHidden', 'true');
       if (generationFilter) params.append('device', generationFilter);
       if (searchQuery) params.append('search', searchQuery);
+      params.append('includeStats', 'false');
 
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
       setGames(response.data);

@@ -54,6 +54,12 @@ interface GamesResponse {
   };
 }
 
+interface GameSummary {
+  totalCurrentGamerscore?: number;
+  totalAchievementsUnlocked?: number;
+  mythicAchievementsUnlocked?: number;
+}
+
 interface SyncStatus {
   current?: {
     operationId: string;
@@ -324,15 +330,15 @@ function XboxPageContent() {
     const requestId = ++baseStatsRequestRef.current;
     try {
       const [allRes, x360Res] = await Promise.all([
-        apiClient.get<GamesResponse>(`/games?platform=xbox&profileId=${profileId}&limit=1&offset=0`),
-        apiClient.get<GamesResponse>(`/games?platform=xbox&profileId=${profileId}&limit=1&offset=0&device=Xbox360`),
+        apiClient.get<GameSummary>(`/games/summary?platform=xbox&profileId=${profileId}`),
+        apiClient.get<GameSummary>(`/games/summary?platform=xbox&profileId=${profileId}&device=Xbox360`),
       ]);
       if (requestId !== baseStatsRequestRef.current) return;
-      setBaseGamerscore(allRes.pagination.totalCurrentGamerscore);
-      setXbox360Gamerscore(x360Res.pagination.totalCurrentGamerscore);
-      setBaseAchievementsUnlocked(allRes.pagination.totalAchievementsUnlocked);
-      setXbox360AchievementsUnlocked(x360Res.pagination.totalAchievementsUnlocked);
-      setMythicAchievements(allRes.pagination.mythicAchievementsUnlocked);
+      setBaseGamerscore(allRes.totalCurrentGamerscore);
+      setXbox360Gamerscore(x360Res.totalCurrentGamerscore);
+      setBaseAchievementsUnlocked(allRes.totalAchievementsUnlocked);
+      setXbox360AchievementsUnlocked(x360Res.totalAchievementsUnlocked);
+      setMythicAchievements(allRes.mythicAchievementsUnlocked);
     } catch {
       // ignore — not critical
     } finally {
@@ -548,6 +554,7 @@ function XboxPageContent() {
       if (searchQuery) {
         params.append('search', searchQuery);
       }
+      params.append('includeStats', 'false');
 
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
       setGames(response.data);

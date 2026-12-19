@@ -87,6 +87,10 @@ export class SqliteGameModel {
     return collection.countDocuments(filter);
   }
 
+  static async allDocuments(): Promise<Record<string, unknown>[]> {
+    return collection.allDocuments() as Promise<Record<string, unknown>[]>;
+  }
+
   static async distinct(field: string, filter: Record<string, unknown> = {}): Promise<unknown[]> {
     return collection.distinct(field, filter);
   }

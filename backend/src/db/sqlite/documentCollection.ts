@@ -174,6 +174,11 @@ export class SqliteDocumentCollection {
 
   constructor(private readonly options: CollectionOptions) {}
 
+  /** Read-only access to the in-memory document cache for summary scans. */
+  async allDocuments(): Promise<PlainDocument[]> {
+    return this.load();
+  }
+
   private get db(): Promise<SqliteDatabase> {
     return getSqliteDatabase();
   }

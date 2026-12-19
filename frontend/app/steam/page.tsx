@@ -61,6 +61,15 @@ interface GamesResponse {
   };
 }
 
+interface GameSummary {
+  totalAchievementsUnlocked?: number;
+  completedGroupsTotal?: number;
+  completedGamesTotal?: number;
+  averageCompletionPercent?: number;
+  rareAchievementsTotal?: number;
+  completedTotal?: number;
+}
+
 interface SyncStatus {
   current?: {
     operationId: string;
@@ -275,10 +284,8 @@ function SteamPageContent() {
       const params = new URLSearchParams({
         platform: 'steam',
         profileId,
-        limit: '1',
-        offset: '0',
       });
-      const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
+      const response = await apiClient.get<GameSummary>(`/games/summary?${params.toString()}`);
       if (requestId !== baseStatsRequestRef.current) return;
       const {
         totalAchievementsUnlocked,
@@ -287,7 +294,7 @@ function SteamPageContent() {
         averageCompletionPercent,
         rareAchievementsTotal,
         completedTotal,
-      } = response.pagination;
+      } = response;
       setBaseTrackedAchievements(totalAchievementsUnlocked);
       const groups = completedGroupsTotal ?? completedTotal;
       if (groups !== undefined) setBaseCompletedGroups(groups);
@@ -349,6 +356,7 @@ function SteamPageContent() {
       if (searchQuery) {
         params.append('search', searchQuery);
       }
+      params.append('includeStats', 'false');
 
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
       setGames(response.data);

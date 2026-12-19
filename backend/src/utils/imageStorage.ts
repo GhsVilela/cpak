@@ -6,6 +6,7 @@ import * as https from 'https';
 import type sharp from 'sharp';
 import { logger } from './logger.js';
 import { config } from './config.js';
+import { determineXboxIconCrop } from './xboxIconCrop.js';
 
 type SharpFactory = typeof sharp;
 
@@ -27,10 +28,52 @@ async function getSharp(): Promise<SharpFactory> {
 }
 
 const IMAGES_BASE_DIR = config.IMAGES_DIR;
+const XBOX_ICON_CROP_VERSION = 'v2';
 
 export type ImageType = 'icon' | 'iconGray' | 'grid' | 'header' | 'capsule' | 'hero';
 
 export class ImageStorage {
+  private isXboxAchievementIcon(platform: string, achievementId: string, imageType: ImageType): boolean {
+    return platform === 'xbox' && achievementId !== 'game'
+      && (imageType === 'icon' || imageType === 'iconGray');
+  }
+
+  private getCacheBaseFilename(platform: string, achievementId: string, imageType: ImageType): string {
+    const base = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+    return this.isXboxAchievementIcon(platform, achievementId, imageType)
+      ? `${base}_${XBOX_ICON_CROP_VERSION}`
+      : base;
+  }
+
+  private getStoredFilename(
+    platform: string,
+    achievementId: string,
+    imageType: ImageType,
+    extension: string,
+  ): string {
+    const base = this.getCacheBaseFilename(platform, achievementId, imageType);
+    return `${base}${extension}`;
+  }
+
+  private async cleanupLegacyXboxIconFiles(
+    gameDir: string,
+    achievementId: string,
+    imageType: ImageType,
+    keepFilename: string,
+  ): Promise<void> {
+    const legacyPrefix = `${this.sanitizeFilename(achievementId)}_${imageType}.`;
+    try {
+      const entries = await fs.promises.readdir(gameDir);
+      await Promise.all(
+        entries
+          .filter((entry) => entry.startsWith(legacyPrefix) && entry !== keepFilename)
+          .map((entry) => fs.promises.rm(path.join(gameDir, entry), { force: true }).catch(() => undefined)),
+      );
+    } catch {
+      // Old cache cleanup is best-effort.
+    }
+  }
+
   /**
    * Download an image from a URL and store it locally
    * @param url - The URL of the image to download
@@ -86,7 +129,7 @@ export class ImageStorage {
 
       // If the URL has an extension we can pre-check the cache before fetching.
       if (urlExt) {
-        const filename = `${this.sanitizeFilename(achievementId)}_${imageType}${urlExt}`;
+        const filename = this.getStoredFilename(platform, achievementId, imageType, urlExt);
         const filePath = path.join(gameDir, filename);
         if (await this.fileExists(filePath)) {
           const relativePath = this.getRelativePath(filePath);
@@ -239,29 +282,40 @@ export class ImageStorage {
         }
       }
 
-      // Xbox achievement icons: center-crop to square then resize to 512×512 WebP.
-      // Modern Xbox icons are 1920×1080+ wide-canvas images (5-10 MB) with the
-      // icon centered; this extracts the useful part and encodes it as WebP
-      // (quality 85) which shrinks storage to ~15–30 KB vs ~100 KB for PNG.
-      if ((imageType === 'icon' || imageType === 'iconGray') && platform === 'xbox' && achievementId !== 'game') {
+      // Xbox achievement icons: find the artwork on modern 1920×1080 canvases
+      // and crop a square around it instead of assuming the badge is centered.
+      // Full-bleed art falls back to Sharp's attention crop. The result is
+      // encoded as WebP (quality 85) to keep storage small.
+      if (this.isXboxAchievementIcon(platform, achievementId, imageType)) {
         try {
-          let pipeline = (await getSharp())(fileBuffer);
-          const meta = await pipeline.metadata();
+          const sharpFactory = await getSharp();
+          const meta = await sharpFactory(fileBuffer).metadata();
           const srcW = meta.width ?? 0;
           const srcH = meta.height ?? 0;
-          const side = Math.min(srcW, srcH);
-          if (side > 0) {
-            pipeline = pipeline.extract({
-              left: Math.floor((srcW - side) / 2),
-              top: Math.floor((srcH - side) / 2),
-              width: side,
-              height: side,
-            });
+          const decision = await determineXboxIconCrop(sharpFactory, fileBuffer, srcW, srcH);
+          logger.debug(
+            {
+              url,
+              platform,
+              gameId,
+              achievementId,
+              srcW,
+              srcH,
+              strategy: decision.strategy,
+              crop: decision.strategy === 'extract' ? decision.region : undefined,
+            },
+            'Cropping Xbox achievement icon',
+          );
+
+          let pipeline = sharpFactory(fileBuffer);
+          if (decision.strategy === 'extract') {
+            pipeline = pipeline
+              .extract(decision.region)
+              .resize(512, 512, { fit: 'inside', withoutEnlargement: true });
+          } else {
+            pipeline = pipeline.resize(512, 512, { fit: 'cover', position: 'attention' });
           }
-          fileBuffer = await pipeline
-            .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 85 })
-            .toBuffer();
+          fileBuffer = await pipeline.webp({ quality: 85 }).toBuffer();
           ext = '.webp';
         } catch (resizeErr) {
           logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, 'Failed to crop/resize Xbox icon, storing original');
@@ -269,7 +323,7 @@ export class ImageStorage {
       }
 
       // Generate filename: {achievementId}_{imageType}.{ext}
-      const filename = `${this.sanitizeFilename(achievementId)}_${imageType}${ext}`;
+      const filename = this.getStoredFilename(platform, achievementId, imageType, ext);
       const filePath = path.join(gameDir, filename);
 
       // Check if file already exists (for the extension-less URL path, checked here after fetch)
@@ -280,6 +334,9 @@ export class ImageStorage {
       }
 
       await fs.promises.writeFile(filePath, fileBuffer);
+      if (this.isXboxAchievementIcon(platform, achievementId, imageType)) {
+        await this.cleanupLegacyXboxIconFiles(gameDir, achievementId, imageType, filename);
+      }
 
       const relativePath = this.getRelativePath(filePath);
       logger.debug({ url, filePath, relativePath }, 'Image downloaded and stored');
@@ -503,7 +560,7 @@ export class ImageStorage {
 
     const filePath = path.join(
       gameDir,
-      `${this.sanitizeFilename(achievementId)}_${imageType}${ext}`,
+      this.getStoredFilename(platform, achievementId, imageType, ext),
     );
     await fs.promises.writeFile(filePath, data);
     return this.getRelativePath(filePath);
@@ -558,7 +615,7 @@ export class ImageStorage {
     }
 
     return checks.map(({ achievementId, imageType }) => {
-      const baseFilename = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+      const baseFilename = this.getCacheBaseFilename(platform, achievementId, imageType);
       const match = entries.find((entry) => entry === baseFilename || entry.startsWith(`${baseFilename}.`));
       return match ? this.getRelativePath(path.join(gameDir, match)) : undefined;
     });
@@ -636,7 +693,7 @@ export class ImageStorage {
     }
 
     return checks.map(({ achievementId, imageType }) => {
-      const baseFilename = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+      const baseFilename = this.getCacheBaseFilename(platform, achievementId, imageType);
       const match = entries.find((entry) => entry === baseFilename || entry.startsWith(`${baseFilename}.`));
       return match ? this.getRelativePath(path.join(gameDir, match)) : undefined;
     });
