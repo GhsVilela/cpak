@@ -15,7 +15,7 @@ import {
   DetailSectionHeading,
   GameDetailHero,
 } from '../../../components/GameDetailParts';
-import { LockIcon } from '../../../components/icons';
+import { LockIcon, UnlockIcon } from '../../../components/icons';
 import { isPlatformListUrl } from '../../../lib/navigation';
 
 interface Game {
@@ -133,7 +133,7 @@ function TrophyCard({ trophy, locked = false }: { trophy: Achievement; locked?: 
         ) : locked ? (
           <LockIcon className="h-5 w-5 text-ink-subtle" />
         ) : (
-          <TrophyIcon grade={trophy.trophyGrade ?? 'bronze'} size={24} />
+          <UnlockIcon className="h-5 w-5 text-ink-subtle" />
         )
       }
       title={displayName}

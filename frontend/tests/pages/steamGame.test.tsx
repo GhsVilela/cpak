@@ -255,6 +255,35 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
     expect(name.className).toContain('min-w-0');
   });
 
+  it('shows an unlocked padlock for unlocked achievements without an icon', async () => {
+    apiGetMock.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve(baseGame);
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'u1', achievementId: 'U1', name: 'Unlocked Without Icon', unlockedAt: '2026-01-01T00:00:00Z' },
+          { _id: 'l1', achievementId: 'L1', name: 'Locked Without Icon' },
+        ]);
+      }
+      return Promise.resolve(null);
+    });
+
+    const { default: GameDetailsPage } = await import(
+      // @ts-ignore
+      '../../app/steam/game/page'
+    );
+    render(<GameDetailsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Unlocked Without Icon')).toBeInTheDocument();
+    });
+    const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
+    const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
+    expect(lockedCard?.querySelector('[data-icon="locked"]')).not.toBeNull();
+  });
+
   it('scrolls to the top when the page opens', async () => {
     const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     const { default: GameDetailsPage } = await import(

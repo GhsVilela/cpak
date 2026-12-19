@@ -125,6 +125,10 @@ function SteamPageContent() {
   const [baseAverageCompletion, setBaseAverageCompletion] = useState<number | undefined>(undefined);
   // Unlocked rare achievements (< 10% global unlock rate) — unfiltered base
   const [baseRareAchievements, setBaseRareAchievements] = useState<number | undefined>(undefined);
+  // Profile whose base stats have finished loading, so the last-sync strip
+  // never renders half-populated while base stats are still in flight.
+  const [baseStatsProfileId, setBaseStatsProfileId] = useState<string | null>(null);
+  const baseStatsRequestRef = useRef(0);
 
   // View mode — persisted per-platform in localStorage
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -144,6 +148,7 @@ function SteamPageContent() {
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const lastSyncNotified = useRef<string | null>(null);
   const syncRequestInFlight = useRef(false);
+  const syncPollRef = useRef<NodeJS.Timeout | null>(null);
   
   // Backup/Restore status (to block sync during backup/restore)
   const [backupRestoreStatus, setBackupRestoreStatus] = useState<BackupRestoreStatus | null>(null);
@@ -155,6 +160,29 @@ function SteamPageContent() {
   const showToast = (message: string, type: 'success' | 'error' | 'info') => {
     setToast({ message, type });
   };
+
+  // Clear profile-specific summary/status while switching profiles so stale
+  // values cannot flash before the new profile's requests finish.
+  useEffect(() => {
+    setSyncStatus(null);
+    setBaseTrackedAchievements(undefined);
+    setBaseCompletedGroups(undefined);
+    setBaseCompletedGames(undefined);
+    setBaseAverageCompletion(undefined);
+    setBaseRareAchievements(undefined);
+    setBaseStatsProfileId(null);
+    lastSyncNotified.current = null;
+  }, [selectedProfileId]);
+
+  // Base stats only depend on the profile and completed syncs, not on the
+  // current page/sort/filter state.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    void loadBaseTrackedAchievements(selectedProfileId);
+    return () => {
+      baseStatsRequestRef.current += 1;
+    };
+  }, [selectedProfileId, reloadTrigger]);
 
   useEffect(() => {
     if (selectedProfileId) {
@@ -176,7 +204,6 @@ function SteamPageContent() {
       loadGames({ onlyCompleted: savedOnlyCompleted, onlyBaseCompleted: savedOnlyBaseCompleted, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
-      loadBaseTrackedAchievements();
     }
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, searchQuery]);
 
@@ -212,21 +239,24 @@ function SteamPageContent() {
   // Cleanup polling on unmount
   useEffect(() => {
     return () => {
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+      if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
       }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       if (backupRestorePollInterval) {
         clearInterval(backupRestorePollInterval);
       }
     };
-  }, [syncPollInterval, backupRestorePollInterval]);
+  }, [backupRestorePollInterval]);
 
   const handleProfileChange = (profileId: string) => {
     // Stop any existing polling
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
-      setSyncPollInterval(null);
-    }
+    stopSyncPolling();
     if (backupRestorePollInterval) {
       clearInterval(backupRestorePollInterval);
       setBackupRestorePollInterval(null);
@@ -238,16 +268,18 @@ function SteamPageContent() {
   };
 
   // Fetch unfiltered total achievements unlocked for this profile (persists regardless of UI filters)
-  const loadBaseTrackedAchievements = async () => {
-    if (!selectedProfileId) return;
+  const loadBaseTrackedAchievements = async (profileId = selectedProfileId) => {
+    if (!profileId) return;
+    const requestId = ++baseStatsRequestRef.current;
     try {
       const params = new URLSearchParams({
         platform: 'steam',
-        profileId: selectedProfileId,
+        profileId,
         limit: '1',
         offset: '0',
       });
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
+      if (requestId !== baseStatsRequestRef.current) return;
       const {
         totalAchievementsUnlocked,
         completedGroupsTotal,
@@ -264,6 +296,10 @@ function SteamPageContent() {
       if (rareAchievementsTotal !== undefined) setBaseRareAchievements(rareAchievementsTotal);
     } catch {
       // ignore — not critical
+    } finally {
+      if (requestId === baseStatsRequestRef.current) {
+        setBaseStatsProfileId(profileId);
+      }
     }
   };
 
@@ -365,6 +401,14 @@ function SteamPageContent() {
     setBackupRestorePollInterval(interval);
   };
 
+  const stopSyncPolling = () => {
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
+    setSyncPollInterval(null);
+  };
+
   // Load sync status from server
   const loadSyncStatus = async () => {
     if (!selectedProfileId) return null;
@@ -376,7 +420,7 @@ function SteamPageContent() {
         setSyncStatus(data);
         
         // If there's an active sync, start polling
-        if (data.current && !syncPollInterval) {
+        if (data.current && !syncPollRef.current) {
           startSyncPolling();
         }
         
@@ -390,9 +434,9 @@ function SteamPageContent() {
 
   // Start polling for sync status
   const startSyncPolling = () => {
-    // Clear existing interval if any
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
     }
 
     const interval = setInterval(async () => {
@@ -406,6 +450,7 @@ function SteamPageContent() {
         // instead of treating a transient failure as a finished sync.
         if (status && !status.current) {
           clearInterval(interval);
+          if (syncPollRef.current === interval) syncPollRef.current = null;
           setSyncPollInterval(null);
 
           // Only show toast if this is a new completed sync
@@ -428,6 +473,7 @@ function SteamPageContent() {
       }
     }, 1000); // Poll every 1 second
     
+    syncPollRef.current = interval;
     setSyncPollInterval(interval);
   };
 
@@ -454,11 +500,7 @@ function SteamPageContent() {
     try {
       await apiClient.delete(`/sync/cancel/${syncStatus.current.operationId}`);
       showToast('Sync cancelled', 'success');
-      // Stop polling
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
-        setSyncPollInterval(null);
-      }
+      stopSyncPolling();
       // Reload status
       await loadSyncStatus();
     } catch (err) {
@@ -542,7 +584,7 @@ function SteamPageContent() {
         )}
 
         {/* Last Sync Info */}
-        {selectedProfileId && !syncStatus?.current && syncStatus?.lastCompleted && (
+        {selectedProfileId && baseStatsProfileId === selectedProfileId && !syncStatus?.current && syncStatus?.lastCompleted && (
           <StatsStrip className="mb-4">
             {baseTrackedAchievements !== undefined && (
               <StatTile

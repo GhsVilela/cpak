@@ -261,9 +261,18 @@ export function DownloadIcon(props: IconProps) {
 
 export function LockIcon(props: IconProps) {
   return (
-    <StrokeIcon {...props}>
+    <StrokeIcon data-icon="locked" {...props}>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />
       <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+    </StrokeIcon>
+  );
+}
+
+export function UnlockIcon(props: IconProps) {
+  return (
+    <StrokeIcon data-icon="unlocked" {...props}>
+      <rect x="5" y="10.5" width="14" height="10" rx="2" />
+      <path d="M8 10.5V8a4 4 0 0 1 7.8-1.25" />
     </StrokeIcon>
   );
 }

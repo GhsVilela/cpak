@@ -81,21 +81,33 @@ class SyncService {
       platform: profile.platform as 'steam' | 'xbox' | 'playstation',
       status: 'running',
       startedAt: startTime,
+      phase: 'preparing',
+      progress: 0,
+      message: 'Preparing sync...',
+      phaseTotal: 0,
+      phaseCompleted: 0,
       totalGames: 0,
       gamesProcessed: 0,
+      imagesCompleted: 0,
       gamesFailed: 0,
       totalAchievements: 0,
       achievementsSynced: 0,
       iconDownloadsPending: 0,
       iconDownloadsCompleted: 0,
       iconDownloadsFailed: 0,
-      errors: [],
+      syncErrors: [],
       adaptiveParams: {
         batchSize: SYNC_DEFAULTS.BATCH_SIZE,
         concurrency: SYNC_DEFAULTS.CONCURRENCY,
         delay: SYNC_DEFAULTS.DELAY,
       },
     });
+
+    // SQLite documents do not apply Mongoose schema defaults, so make sure
+    // legacy/partial operations always have an errors array before saving.
+    if (!Array.isArray(syncOperation.syncErrors)) {
+      syncOperation.syncErrors = [];
+    }
 
     logger.info({ syncOperationId: syncOperation._id }, 'SyncOperation created');
 

@@ -469,4 +469,27 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
     const finale = screen.getByText('Finale');
     expect(platinum.compareDocumentPosition(finale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it('shows an unlocked padlock for unlocked trophies without an icon', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/games/')) return Promise.resolve(mockGame);
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'u1', achievementId: 'u1', name: 'Unlocked Without Icon', unlockedAt: '2026-01-15T18:30:00.000Z', iconPath: null, trophyGrade: 'gold', isHidden: false },
+          { _id: 'l1', achievementId: 'l1', name: 'Locked Without Icon', unlockedAt: null, iconPath: null, trophyGrade: 'bronze', isHidden: false },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
+    await waitFor(() => {
+      expect(screen.getByText('Unlocked Without Icon')).toBeInTheDocument();
+    });
+    const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
+    const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
+    expect(lockedCard?.querySelector('[data-icon="locked"]')).not.toBeNull();
+  });
 });

@@ -3199,7 +3199,7 @@ export class XboxAdapter {
           Authorization: `XBL3.0 x=${userHash};${xstsToken}`,
         };
         const ICON_CONCURRENCY = Math.min(SYNC_DEFAULTS.CONCURRENCY, 5);
-        const ICON_TIMEOUT_SECS = 120; // 2 minutes per icon
+        const ICON_TIMEOUT_MS = 120_000; // 2 minutes per icon
 
         let iconsCompleted = 0;
         let iconIndex = 0;
@@ -3213,15 +3213,15 @@ export class XboxAdapter {
 
             let iconPath: string | undefined;
             try {
-              iconPath = work.isXbox360
-                ? await imageStorage.downloadAndStoreViaWget(
-                    work.achievement.iconUrl!, 'xbox', work.title.titleId, work.achievement.achievementId, 'icon',
-                  )
-                : await imageStorage.downloadAndStoreViaWget(
-                    work.achievement.iconUrl!, 'xbox', work.title.titleId, work.achievement.achievementId, 'icon',
-                    xblIconHeaders,
-                    ICON_TIMEOUT_SECS,
-                  );
+              iconPath = await imageStorage.downloadAndStore(
+                work.achievement.iconUrl!,
+                'xbox',
+                work.title.titleId,
+                work.achievement.achievementId,
+                'icon',
+                work.isXbox360 ? undefined : xblIconHeaders,
+                ICON_TIMEOUT_MS,
+              );
               logger.debug({ url: work.achievement.iconUrl, titleId: work.title.titleId, achievementId: work.achievement.achievementId, isXbox360: work.isXbox360 }, 'Xbox achievement icon downloaded');
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);

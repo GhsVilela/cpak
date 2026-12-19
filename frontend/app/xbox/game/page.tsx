@@ -13,7 +13,7 @@ import {
   DetailSectionHeading,
   GameDetailHero,
 } from '../../../components/GameDetailParts';
-import { LockIcon, StarIcon } from '../../../components/icons';
+import { LockIcon, UnlockIcon } from '../../../components/icons';
 import { isPlatformListUrl } from '../../../lib/navigation';
 
 interface Game {
@@ -97,7 +97,7 @@ function AchievementCard({ achievement, locked = false }: { achievement: Achieve
         ) : locked ? (
           <LockIcon className="h-5 w-5 text-ink-subtle" />
         ) : (
-          <StarIcon className="h-5 w-5 text-ink-subtle" />
+          <UnlockIcon className="h-5 w-5 text-ink-subtle" />
         )
       }
       title={achievement.name}

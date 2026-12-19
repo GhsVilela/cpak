@@ -116,6 +116,7 @@ export default function SettingsPage() {
   const [anySyncInProgress, setAnySyncInProgress] = useState(false);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const syncRequestInFlight = useRef(false);
+  const syncPollRef = useRef<NodeJS.Timeout | null>(null);
   const [profileSyncStatus, setProfileSyncStatus] = useState<Record<string, boolean>>({});
   
   // Track last notified job IDs to prevent duplicate toasts (using refs for immediate updates)
@@ -155,8 +156,9 @@ export default function SettingsPage() {
       if (restorePollInterval) {
         clearInterval(restorePollInterval);
       }
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+      if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
       }
     };
   }, []);
@@ -359,11 +361,15 @@ export default function SettingsPage() {
       setProfileSyncStatus(profileSyncMap);
       setAnySyncInProgress(hasActiveSync);
       
-      // Start polling if sync found, stop if not (let startSyncPolling handle existing intervals)
+      // Start polling if sync found, stop if not. Use the ref so stale
+      // render closures cannot spawn duplicate intervals.
       if (hasActiveSync) {
-        startSyncPolling();
-      } else if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+        if (!syncPollRef.current) {
+          startSyncPolling();
+        }
+      } else if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
         setSyncPollInterval(null);
       }
     } catch (err) {
@@ -373,8 +379,9 @@ export default function SettingsPage() {
   
   // Start polling for sync status
   const startSyncPolling = () => {
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
     }
     
     const interval = setInterval(async () => {
@@ -387,6 +394,7 @@ export default function SettingsPage() {
       }
     }, 2000); // Poll every 2 seconds
     
+    syncPollRef.current = interval;
     setSyncPollInterval(interval);
   };
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const pushMock = vi.fn();
@@ -420,6 +420,76 @@ describe('Steam page — app/steam/page.tsx', () => {
       const gamesCalls = getMock.mock.calls.filter((c: any[]) => c[0].includes('/games') && c[0].includes('search='));
       expect(gamesCalls.length).toBeGreaterThan(0);
       expect(gamesCalls[gamesCalls.length - 1][0]).toContain('search=counter');
+    });
+  });
+
+  it('waits for base stats before rendering the last sync strip', async () => {
+    let resolveBaseStats!: (value: unknown) => void;
+    const baseStatsPromise = new Promise((resolve) => {
+      resolveBaseStats = resolve;
+    });
+
+    getMock.mockImplementation((path: string) => {
+      if (path.startsWith('/profiles')) {
+        return Promise.resolve([
+          { _id: 'p1', platform: 'steam', profileId: 'steam-123', displayName: 'SteamUser' },
+        ]);
+      }
+      if (path.includes('/games') && path.includes('limit=1')) {
+        return baseStatsPromise;
+      }
+      if (path.includes('/games')) {
+        return Promise.resolve({ data: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } });
+      }
+      return Promise.resolve({});
+    });
+
+    let statusResolved = false;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/api/sync/status')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => {
+            statusResolved = true;
+            return Promise.resolve({
+              current: null,
+              lastCompleted: { completedAt: new Date().toISOString(), status: 'success' },
+            });
+          },
+        });
+      }
+      if (url.includes('/api/backup/status')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ backup: null, restore: null }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }));
+
+    const { default: SteamPage } = await import('../../app/steam/page');
+    render(<SteamPage />);
+    await waitFor(() => expect(statusResolved).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Last Sync')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveBaseStats({
+        data: [],
+        pagination: {
+          total: 0,
+          limit: 1,
+          offset: 0,
+          hasMore: false,
+          totalAchievementsUnlocked: 570,
+          completedGroupsTotal: 3,
+          completedGamesTotal: 2,
+          averageCompletionPercent: 64.5,
+          rareAchievementsTotal: 8,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Last Sync')).toBeInTheDocument();
+      expect(screen.getByText('Achievements Unlocked')).toBeInTheDocument();
     });
   });
 });
