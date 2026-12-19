@@ -489,7 +489,7 @@ function SteamPageContent() {
           selectedProfileId ? (
             <>
               <a
-                href={actionsLocked ? undefined : `/settings/edit/${selectedProfileId}?returnTo=${encodeURIComponent(`/steam?profileId=${selectedProfileId}`)}`}
+                href={actionsLocked ? undefined : `/settings/edit?id=${encodeURIComponent(selectedProfileId)}&returnTo=${encodeURIComponent(`/steam?profileId=${selectedProfileId}`)}`}
                 className="btn btn-secondary"
                 aria-disabled={actionsLocked}
               >

@@ -51,10 +51,10 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
   const isComplete = game.completionPercent === 100;
 
   const handleClick = () => {
-    const params = new URLSearchParams({ profileId: game.profileId });
+    const params = new URLSearchParams({ id: game.gameId, profileId: game.profileId });
     const returnTo = getCurrentListReturnTo(game.platform);
     if (returnTo) params.set('returnTo', returnTo);
-    router.push(`/${game.platform}/game/${game.gameId}?${params.toString()}`);
+    router.push(`/${game.platform}/game?${params.toString()}`);
   };
 
   return (
@@ -66,7 +66,7 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
           '--platform-accent-rgb': colors.rgb,
         } as CSSProperties
       }
-      className="group relative aspect-square cursor-pointer select-none overflow-hidden rounded-[15px] border border-white/[0.075] bg-[#0f131b] shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] transition duration-300 hover:z-10 hover:-translate-y-0.5 hover:border-white/[0.16] hover:shadow-[0_20px_34px_-18px_rgba(0,0,0,0.95)] sm:rounded-[18px]"
+      className="game-tile group relative aspect-square cursor-pointer select-none overflow-hidden rounded-[15px] border border-white/[0.075] bg-[#0f131b] shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] transition-[transform,border-color,box-shadow] duration-300 hover:z-10 hover:-translate-y-0.5 hover:border-white/[0.16] hover:shadow-[0_20px_34px_-18px_rgba(0,0,0,0.95)] sm:rounded-[18px]"
     >
       {/* Artwork */}
       {game.capsuleImagePath ? (
@@ -75,6 +75,8 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
           alt={game.title}
           className="absolute inset-0 h-full w-full object-cover object-[center_32%] transition-transform duration-500 ease-out group-hover:scale-[1.045]"
           loading="lazy"
+          decoding="async"
+          draggable={false}
         />
       ) : (
         <div
@@ -102,7 +104,7 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
 
       {/* Completion chip */}
       <span
-        className={`absolute left-1.5 top-1.5 z-[5] inline-flex h-[22px] items-center rounded-full border border-white/10 bg-black/55 px-2 text-[10px] font-bold tracking-tight backdrop-blur-md sm:left-2 sm:top-2 sm:h-6 sm:px-2.5 sm:text-[11px] ${
+        className={`absolute left-1.5 top-1.5 z-[5] inline-flex h-[22px] items-center rounded-full border border-white/10 bg-[#0b0e14]/80 px-2 text-[10px] font-bold tracking-tight sm:left-2 sm:top-2 sm:h-6 sm:px-2.5 sm:text-[11px] ${
           isComplete ? 'text-emerald-300' : 'text-white'
         }`}
       >
@@ -114,7 +116,7 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onEdit(); }}
-          className="absolute left-2 top-2 z-10 hidden h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/60 text-white/75 opacity-0 backdrop-blur-md transition hover:bg-black/85 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 md:inline-flex"
+          className="absolute left-2 top-2 z-10 hidden h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#0b0e14]/85 text-white/75 opacity-0 transition hover:bg-black/90 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 md:inline-flex"
           aria-label="Edit game"
         >
           <PencilIcon className="h-3.5 w-3.5" />
@@ -124,7 +126,7 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onHide(); }}
-          className={`absolute top-2 z-10 hidden h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/60 text-white/75 opacity-0 backdrop-blur-md transition hover:bg-black/85 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 md:inline-flex ${
+          className={`absolute top-2 z-10 hidden h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#0b0e14]/85 text-white/75 opacity-0 transition hover:bg-black/90 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 md:inline-flex ${
             onEdit ? 'left-11' : 'left-2'
           }`}
           aria-label={game.isHidden ? 'Unhide game' : 'Hide game'}
@@ -143,7 +145,7 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
           aria-label={`Game options for ${displayTitle}`}
           aria-haspopup="dialog"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-black/45 text-white/80 backdrop-blur-md active:bg-black/70">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-[#0b0e14]/80 text-white/80 active:bg-black/80">
             <EllipsisIcon className="h-3.5 w-3.5" />
           </span>
         </button>
@@ -151,7 +153,7 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
 
       {/* Title and count live on the artwork so every card stays a true square */}
       <div className="absolute inset-x-0 bottom-0 z-[2] flex flex-col gap-1 px-2 pb-2.5 pr-1.5 sm:gap-1.5 sm:px-3 sm:pb-3">
-        <h3 className="line-clamp-2 text-[11px] font-semibold leading-[1.2] tracking-[-0.01em] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] sm:text-xs md:text-[13px]">
+        <h3 className="game-tile-title line-clamp-2 text-[11px] font-semibold leading-[1.2] tracking-[-0.01em] text-white sm:text-xs md:text-[13px]">
           {displayTitle}
         </h3>
         <span className="tabular inline-flex items-center gap-1.5 text-[9px] font-medium leading-none text-white/65 sm:text-[10px]">

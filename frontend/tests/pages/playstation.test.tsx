@@ -220,7 +220,7 @@ describe('PlayStation page — app/playstation/page.tsx (T026)', () => {
     render(<PlayStationPage />);
     // The link only renders once the profile list has loaded.
     const editLink = await screen.findByRole('link', { name: /edit/i });
-    expect(editLink.getAttribute('href')).toContain('/settings/edit/');
+    expect(editLink.getAttribute('href')).toContain('/settings/edit?');
   });
 });
 

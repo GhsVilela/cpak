@@ -1,14 +1,11 @@
 import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import path from 'path';
 import { fileURLToPath } from 'url';
-import { config, getApiPort, getAllowedOrigins } from '../utils/config.js';
-import { connectDB } from '../utils/db.js';
+import { config, getApiHost, getApiPort, getAllowedOrigins } from '../utils/config.js';
 import { registerRoutes } from './routes/index.js';
-import { schedulerService } from '../services/scheduler.js';
 import { configService } from '../services/configService.js';
-import { migrateAchievementIndexes } from '../migrations/add-achievement-indexes.js';
-import { migrateGameIndexes } from '../migrations/add-game-indexes.js';
 
 export interface BuildServerOptions {
   /** Skip DB connection (test setup manages its own connection) */
@@ -21,6 +18,33 @@ export interface BuildServerOptions {
   skipInit?: boolean;
   /** Override logger config — pass false for silent logger in tests */
   logger?: boolean | object;
+  /** Run DB migrations after listening so startup is not blocked. */
+  deferMigrations?: boolean;
+  /** Start the scheduler after listening so startup is not blocked. */
+  deferScheduler?: boolean;
+}
+
+type SchedulerService = typeof import('../services/scheduler.js').schedulerService;
+let schedulerService: SchedulerService | null = null;
+let schedulerLoaded = false;
+
+async function getSchedulerService(): Promise<SchedulerService> {
+  if (!schedulerService) {
+    const mod = await import('../services/scheduler.js');
+    schedulerService = mod.schedulerService;
+  }
+  schedulerLoaded = true;
+  return schedulerService;
+}
+
+async function runMongoMigrations(app: FastifyInstance): Promise<void> {
+  const [{ migrateAchievementIndexes }, { migrateGameIndexes }] = await Promise.all([
+    import('../migrations/add-achievement-indexes.js'),
+    import('../migrations/add-game-indexes.js'),
+  ]);
+  await migrateAchievementIndexes();
+  await migrateGameIndexes();
+  app.log.info('✓ Database migrations completed successfully');
 }
 
 export async function buildServer(options: BuildServerOptions = {}): Promise<FastifyInstance> {
@@ -29,6 +53,8 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     skipMigrations = false,
     skipScheduler = false,
     skipInit = false,
+    deferMigrations = false,
+    deferScheduler = false,
     logger = {
       level: process.env.LOG_LEVEL || 'info',
       transport: process.env.NODE_ENV !== 'production' ? {
@@ -53,20 +79,22 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     },
   });
 
-  if (!skipDB) {
-    // Connect to MongoDB
-    await connectDB();
+  const useSqlite = config.CPAK_STORAGE === 'sqlite';
 
-    if (!skipMigrations) {
-      // Run database migrations
-      fastify.log.info('Running database migrations...');
-      try {
-        await migrateAchievementIndexes();
-        await migrateGameIndexes();
-        fastify.log.info('✓ Database migrations completed successfully');
-      } catch (error) {
-        fastify.log.error({ error }, '✗ Database migration failed');
-        throw error;
+  if (!skipDB) {
+    if (!useSqlite) {
+      // Connect to MongoDB for Docker/self-hosted deployments.
+      const { connectDB } = await import('../utils/db.js');
+      await connectDB();
+
+      if (!skipMigrations && !deferMigrations) {
+        fastify.log.info('Running database migrations...');
+        try {
+          await runMongoMigrations(fastify);
+        } catch (error) {
+          fastify.log.error({ error }, '✗ Database migration failed');
+          throw error;
+        }
       }
     }
 
@@ -80,41 +108,83 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
   // Register routes
   await fastify.register(registerRoutes, { prefix: config.API_BASE_PATH });
 
-  if (!skipScheduler) {
+  if (!skipScheduler && !deferScheduler) {
     // Start scheduler for automatic syncs
-    await schedulerService.start();
+    const scheduler = await getSchedulerService();
+    await scheduler.start();
     fastify.log.info('Scheduler started for automatic profile syncs');
   }
 
   return fastify;
 }
 
+/**
+ * Finish the work that was deferred so the HTTP listener can become healthy
+ * and the desktop window can load sooner.
+ */
+export async function runDeferredStartupTasks(app: FastifyInstance): Promise<void> {
+  if (config.CPAK_STORAGE !== 'sqlite') {
+    try {
+      await runMongoMigrations(app);
+    } catch (error) {
+      app.log.error({ error }, '✗ Deferred database migration failed');
+    }
+  }
+
+  try {
+    const scheduler = await getSchedulerService();
+    await scheduler.start();
+    app.log.info('Scheduler started for automatic profile syncs');
+  } catch (error) {
+    app.log.error({ error }, 'Failed to start scheduler');
+  }
+}
+
 // Entry point — only execute when this module is run directly
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const app = await buildServer();
+const isDirectRun = process.env.CPAK_BACKEND_MAIN === '1'
+  || (process.argv[1] != null && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  const app = await buildServer({ deferMigrations: true, deferScheduler: true });
   const port = getApiPort();
-  const host = '0.0.0.0';
+  const host = getApiHost();
 
   try {
     await app.listen({ port, host });
     app.log.info(`Server listening on ${host}:${port}`);
+    // Let the desktop window load and settle before lazily importing the
+    // scheduler/sync stack, which can be large on a cold Windows launch.
+    const deferredDelayMs = config.CPAK_STORAGE === 'sqlite' ? 10_000 : 0;
+    const timer = setTimeout(() => {
+      void runDeferredStartupTasks(app);
+    }, deferredDelayMs);
+    if (deferredDelayMs > 0) timer.unref();
   } catch (err) {
     app.log.error(err);
     process.exit(1);
   }
 
-  // Graceful shutdown
-  process.on('SIGINT', async () => {
-    app.log.info('SIGINT received, closing server...');
-    schedulerService.stop();
+  const shutdown = async (signal: string): Promise<void> => {
+    app.log.info(`${signal} received, closing server...`);
+    if (schedulerLoaded) {
+      try {
+        (await getSchedulerService()).stop();
+      } catch {
+        // Best-effort teardown.
+      }
+    }
     await app.close();
+    if (config.CPAK_STORAGE === 'sqlite') {
+      const { closeSqliteDatabase } = await import('../db/sqlite/connection.js');
+      await closeSqliteDatabase();
+    } else {
+      const { disconnectDB } = await import('../utils/db.js');
+      await disconnectDB();
+    }
     process.exit(0);
-  });
+  };
 
-  process.on('SIGTERM', async () => {
-    app.log.info('SIGTERM received, closing server...');
-    schedulerService.stop();
-    await app.close();
-    process.exit(0);
-  });
+  // Graceful shutdown
+  process.on('SIGINT', () => { void shutdown('SIGINT'); });
+  process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
 }

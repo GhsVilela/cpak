@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import AppShell from "@/components/AppShell";
+import PWARegister from "@/components/PWARegister";
 
 const onest = localFont({
   src: "./fonts/onest-latin-variable.woff2",
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
   description: "Self-hosted trophy hunter for Steam, Xbox, PlayStation",
   icons: {
     icon: "/favicon.svg",
+    apple: "/apple-touch-icon.png",
   },
 };
 
@@ -35,6 +37,7 @@ export default function RootLayout({
     <html lang="en" className={onest.variable}>
       <body>
         <AppShell>{children}</AppShell>
+        <PWARegister />
       </body>
     </html>
   );

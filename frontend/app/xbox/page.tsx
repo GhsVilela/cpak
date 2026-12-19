@@ -521,7 +521,7 @@ function XboxPageContent() {
           selectedProfileId ? (
             <>
               <a
-                href={actionsLocked ? undefined : `/settings/edit/${selectedProfileId}?returnTo=${encodeURIComponent(`/xbox?profileId=${selectedProfileId}`)}`}
+                href={actionsLocked ? undefined : `/settings/edit?id=${encodeURIComponent(selectedProfileId)}&returnTo=${encodeURIComponent(`/xbox?profileId=${selectedProfileId}`)}`}
                 className="btn btn-secondary"
                 aria-disabled={actionsLocked}
               >

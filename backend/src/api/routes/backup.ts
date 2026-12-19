@@ -2,7 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { Profile } from '../../models/profile.js';
 import { Game } from '../../models/game.js';
 import { Achievement } from '../../models/achievement.js';
-import { Setting } from '../../models/setting.js';
+import { getSettingsRepository } from '../../db/settingsRepository.js';
 import { BackupMetadata } from '../../models/backupMetadata.js';
 import { BackupJob } from '../../models/backupJob.js';
 import { RestoreJob } from '../../models/restoreJob.js';
@@ -14,9 +14,10 @@ import { pipeline } from 'stream/promises';
 import { createReadStream, createWriteStream } from 'fs';
 import { Extract } from 'unzipper';
 import { readdir } from 'fs/promises';
+import { config } from '../../utils/config.js';
 
-const IMAGES_DIR = process.env.IMAGES_DIR || '/app/data/images';
-const BACKUP_TEMP_DIR = process.env.BACKUP_DIR || '/app/data/backups';
+const IMAGES_DIR = config.IMAGES_DIR;
+const BACKUP_TEMP_DIR = config.BACKUP_DIR;
 
 // In-memory progress tracking
 interface BackupProgress {
@@ -368,11 +369,12 @@ async function createBackupInBackground(jobId: string) {
     backupJob.status = 'preparing';
     await backupJob.save();
 
+    const settingsRepository = await getSettingsRepository();
     const [profiles, games, achievements, settings] = await Promise.all([
       Profile.find().lean(),
       Game.find().lean(),
       Achievement.find().lean(),
-      Setting.find().lean()
+      settingsRepository.exportRaw()
     ]);
 
     // T040: Update BackupJob with total records count
@@ -593,11 +595,12 @@ export async function downloadFullBackup(
     logger.info('[Backup] Starting full backup creation');
 
     // Fetch all data
+    const settingsRepository = await getSettingsRepository();
     const [profiles, games, achievements, settings] = await Promise.all([
       Profile.find().lean(),
       Game.find().lean(),
       Achievement.find().lean(),
-      Setting.find().lean()
+      settingsRepository.exportRaw()
     ]);
 
     const exportData = {
@@ -1165,8 +1168,8 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
       restoreJob.currentCollection = 'settings';
       await restoreJob.save();
 
-      await Setting.deleteMany({});
-      await Setting.insertMany(backupData.settings);
+      const settingsRepository = await getSettingsRepository();
+      await settingsRepository.replaceAll(backupData.settings);
       recordsRestored += backupData.settings.length;
       collectionsRestored++;
 
@@ -1369,8 +1372,8 @@ export async function uploadFullBackup(
 
     // Import settings
     if (backupData.settings && Array.isArray(backupData.settings)) {
-      await Setting.deleteMany({});
-      await Setting.insertMany(backupData.settings);
+      const settingsRepository = await getSettingsRepository();
+      await settingsRepository.replaceAll(backupData.settings);
       imported.settings = true;
     }
 

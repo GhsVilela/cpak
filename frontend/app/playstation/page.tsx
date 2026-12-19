@@ -459,7 +459,7 @@ function PlayStationPageContent() {
           selectedProfileId ? (
             <>
               <a
-                href={actionsLocked ? undefined : `/settings/edit/${selectedProfileId}?returnTo=${encodeURIComponent(`/playstation?profileId=${selectedProfileId}`)}`}
+                href={actionsLocked ? undefined : `/settings/edit?id=${encodeURIComponent(selectedProfileId)}&returnTo=${encodeURIComponent(`/playstation?profileId=${selectedProfileId}`)}`}
                 className="btn btn-secondary"
                 aria-disabled={actionsLocked}
               >

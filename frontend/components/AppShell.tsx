@@ -149,13 +149,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
             Settings
           </Link>
         </nav>
-
-        <div className="mt-6 rounded-2xl border border-white/[0.055] bg-white/[0.025] px-4 py-3.5">
-          <p className="text-xs font-semibold text-ink">Your library, kept local.</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-ink-subtle">
-            Steam, Xbox and PlayStation progress in one private place.
-          </p>
-        </div>
       </aside>
 
       {/* Mobile top bar */}

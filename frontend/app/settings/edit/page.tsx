@@ -1,10 +1,10 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { apiClient } from '../../../../services/apiClient';
-import TrophyBackupImportSection from '../../../../components/TrophyBackupImportSection';
-import { ChevronLeftIcon, PlatformMark } from '../../../../components/icons';
+import { apiClient } from '../../../services/apiClient';
+import TrophyBackupImportSection from '../../../components/TrophyBackupImportSection';
+import { ChevronLeftIcon, PlatformMark } from '../../../components/icons';
 
 interface Profile {
   _id: string;
@@ -29,10 +29,10 @@ const platformNames = {
   playstation: 'PlayStation',
 };
 
-export default function EditProfilePage({ params }: PageProps) {
-  const { id } = use(params);
+function EditProfilePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const id = searchParams.get('id') ?? '';
   const returnTo = searchParams.get('returnTo') || '/settings';
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -451,5 +451,13 @@ export default function EditProfilePage({ params }: PageProps) {
         </div>
       )}
     </div>
+  );
+}
+
+export default function EditProfilePage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-ink-subtle">Loading...</div>}>
+      <EditProfilePageContent />
+    </Suspense>
   );
 }

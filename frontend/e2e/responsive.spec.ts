@@ -95,10 +95,10 @@ test.describe('mobile-first responsive layout', () => {
       '/setup/?platform=xbox',
       '/setup/?platform=playstation',
       '/xbox-guide/',
-      '/settings/edit/steam-1',
-      '/settings/edit/ps-1',
-      '/steam/game/1001?profileId=steam-1',
-      '/playstation/game/3001?profileId=ps-1',
+      '/settings/edit?id=steam-1',
+      '/settings/edit?id=ps-1',
+      '/steam/game?id=1001&profileId=steam-1',
+      '/playstation/game?id=3001&profileId=ps-1',
     ];
 
     for (const route of routes) {

@@ -6,7 +6,7 @@ test.describe('Edit Profile page', () => {
     mockApi,
   }) => {
     const returnTo = encodeURIComponent('/steam/?profileId=steam-1');
-    await page.goto(`/settings/edit/steam-1?returnTo=${returnTo}`);
+    await page.goto(`/settings/edit?id=steam-1&returnTo=${returnTo}`);
     await expect(page.getByRole('heading', { name: 'Edit Profile' })).toBeVisible();
     await expect(page.locator('main header')).toContainText('Nova · 76561198000000001');
 
@@ -45,7 +45,7 @@ test.describe('Edit Profile page', () => {
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/steam\/\?profileId=steam-1$/);
 
-    await page.goto('/settings/edit/does-not-exist');
+    await page.goto('/settings/edit?id=does-not-exist');
     await expect(page.getByText('Profile not found')).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/?$/);
@@ -54,7 +54,7 @@ test.describe('Edit Profile page', () => {
   test('Xbox profile edit shows only profile data (no token or PlayStation import sections)', async ({
     page,
   }) => {
-    await page.goto('/settings/edit/xbox-1');
+    await page.goto('/settings/edit?id=xbox-1');
     await expect(page.getByRole('heading', { name: 'Edit Profile' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Profile Data' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Token' })).toHaveCount(0);
@@ -64,7 +64,7 @@ test.describe('Edit Profile page', () => {
   });
 
   test('PlayStation profile saves a fresh NPSSO token', async ({ page, mockApi }) => {
-    await page.goto('/settings/edit/ps-1');
+    await page.goto('/settings/edit?id=ps-1');
     await expect(page.getByRole('heading', { name: 'Edit Profile' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Token' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Import Backup' })).toBeVisible();
@@ -90,7 +90,7 @@ test.describe('Edit Profile page', () => {
     page,
     mockApi,
   }) => {
-    await page.goto('/settings/edit/ps-1');
+    await page.goto('/settings/edit?id=ps-1');
     const section = page.getByTestId('trophy-backup-section');
 
     await expect(section.getByRole('button', { name: 'Choose File' })).toBeDisabled();

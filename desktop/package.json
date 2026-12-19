@@ -1,0 +1,33 @@
+{
+  "name": "cpak-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "author": "ghsvilela",
+  "license": "Apache-2.0",
+  "description": "CPAK portable desktop shell",
+  "homepage": "https://github.com/Ghsvilela/cpak",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ghsvilela/cpak.git"
+  },
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "dist": "npm run build && npm run prepare:runtime && npm run patch:nsis && electron-builder --publish never",
+    "dist:win": "npm run build && npm run prepare:runtime && npm run patch:nsis && electron-builder --win --publish never",
+    "dist:linux": "npm run build && npm run prepare:runtime && electron-builder --linux --publish never",
+    "patch:nsis": "node scripts/patch-nsis-templates.mjs",
+    "start:dev": "electron ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "electron": "^45.1.0",
+    "electron-builder": "^26.0.0",
+    "typescript": "^5.7.2"
+  }
+}

@@ -54,10 +54,10 @@ export default function GameListItem({ game, onEdit, onHide, onActions }: GameLi
     game.trophyBronze != null;
 
   const handleClick = () => {
-    const params = new URLSearchParams({ profileId: game.profileId });
+    const params = new URLSearchParams({ id: game.gameId, profileId: game.profileId });
     const returnTo = getCurrentListReturnTo(game.platform);
     if (returnTo) params.set('returnTo', returnTo);
-    router.push(`/${game.platform}/game/${game.gameId}?${params.toString()}`);
+    router.push(`/${game.platform}/game?${params.toString()}`);
   };
 
   const renderPlatformStats = () => {
@@ -108,6 +108,7 @@ export default function GameListItem({ game, onEdit, onHide, onActions }: GameLi
             alt={displayTitle}
             className="h-full w-full object-cover"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div

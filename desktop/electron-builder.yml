@@ -1,0 +1,63 @@
+appId: com.ghsvilela.cpak
+productName: CPAK
+copyright: Copyright © 2026 ghsvilela
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - package.json
+
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: runtime/backend
+    to: backend
+  - from: runtime/frontend
+    to: frontend
+
+asar: true
+npmRebuild: false
+compression: maximum
+afterPack: scripts/after-pack.cjs
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  icon: build/icon.png
+  electronLanguages:
+    - en-US
+    - pt-BR
+  artifactName: cpak-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: CPAK
+  artifactName: cpak-Setup-${version}.${ext}
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+    - target: rpm
+      arch: [x64]
+    - target: tar.gz
+      arch: [x64]
+  category: Utility
+  icon: build/icon.png
+  electronLanguages:
+    - en-US
+    - pt-BR
+  maintainer: ghsvilela <ghsvilela@users.noreply.github.com>
+  artifactName: cpak-${version}-${arch}.${ext}

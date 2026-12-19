@@ -6,7 +6,7 @@ const { apiGetMock } = vi.hoisted(() => ({ apiGetMock: vi.fn() }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=profile-1'),
+  useSearchParams: () => new URLSearchParams('id=12345&profileId=profile-1'),
   usePathname: () => '/steam/game/12345',
 }));
 
@@ -58,9 +58,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
   it('renders without crashing', async () => {
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
     await waitFor(() => {
       expect(document.body.firstChild).toBeTruthy();
     });
@@ -69,9 +69,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
   it('displays game title after loading', async () => {
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
     await waitFor(() => {
       const title = screen.queryByText(/Half-Life 3/);
       // Either title shows or loading indicator
@@ -102,9 +102,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     await waitFor(() => {
       expect(screen.queryByText('General')).toBeTruthy();
@@ -141,9 +141,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     await waitFor(() => {
       expect(screen.queryByText('Base Game')).toBeTruthy();
@@ -174,10 +174,10 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
     const { fireEvent } = await import('@testing-library/react');
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     // Group headers are visible, but their achievements stay hidden until expanded.
     await waitFor(() => {
@@ -217,9 +217,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     const groupButton = (await screen.findByText('Base Game')).closest('button');
     expect(groupButton).not.toBeNull();
@@ -244,9 +244,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     const name = await screen.findByText(longGroupName);
     expect(name).toBeInTheDocument();
@@ -259,9 +259,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
     const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     await waitFor(() => {
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
@@ -303,9 +303,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     await waitFor(() => {
       expect(screen.queryByText('Unlocked (2)')).toBeTruthy();
@@ -349,9 +349,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     await waitFor(() => {
       expect(screen.queryByText('Base Game')).toBeTruthy();
@@ -391,9 +391,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
 
     const { default: GameDetailsPage } = await import(
       // @ts-ignore
-      '../../app/steam/game/[id]/page'
+      '../../app/steam/game/page'
     );
-    render(<GameDetailsPage params={Promise.resolve({ id: '12345' })} />);
+    render(<GameDetailsPage />);
 
     await waitFor(() => {
       expect(screen.queryByText(expectedLabel)).toBeTruthy();

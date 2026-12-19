@@ -79,3 +79,8 @@ data/
 .cache/
 tmp/
 temp/
+
+# Portable desktop and mobile build projects
+desktop/
+mobile/
+docs/

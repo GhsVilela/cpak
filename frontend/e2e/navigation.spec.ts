@@ -97,7 +97,7 @@ test.describe('routing and application shell', () => {
     await expect(header).toContainText('Add account');
     await page.goto('/xbox-guide/');
     await expect(header).toContainText('Xbox setup');
-    await page.goto('/settings/edit/steam-1');
+    await page.goto('/settings/edit?id=steam-1');
     await expect(header).toContainText('Edit profile');
   });
 

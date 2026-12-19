@@ -1,9 +1,9 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { apiClient } from '../../../../services/apiClient';
-import AchievementRarity from '../../../../components/AchievementRarity';
+import { apiClient } from '../../../services/apiClient';
+import AchievementRarity from '../../../components/AchievementRarity';
 import {
   DetailBackButton,
   DetailErrorState,
@@ -12,9 +12,9 @@ import {
   DetailRow,
   DetailSectionHeading,
   GameDetailHero,
-} from '../../../../components/GameDetailParts';
-import { AlertTriangleIcon, LockIcon, StarIcon } from '../../../../components/icons';
-import { isPlatformListUrl } from '../../../../lib/navigation';
+} from '../../../components/GameDetailParts';
+import { AlertTriangleIcon, LockIcon, StarIcon } from '../../../components/icons';
+import { isPlatformListUrl } from '../../../lib/navigation';
 
 interface Game {
   _id: string;
@@ -54,8 +54,6 @@ interface Achievement {
   availability?: 'active' | 'archived' | 'removed';
 }
 
-// Make this page dynamic (not static)
-export const dynamic = 'force-dynamic';
 
 function formatLastPlayed(iso: string): string {
   const date = new Date(iso);
@@ -234,10 +232,10 @@ function ArchivedGroupSection({ achievements }: { achievements: Achievement[] })
   );
 }
 
-export default function GameDetailsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+function GameDetailsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const id = searchParams.get('id') ?? '';
   const profileId = searchParams.get('profileId');
   const returnTo = searchParams.get('returnTo');
   const backHref =
@@ -438,5 +436,13 @@ export default function GameDetailsPage({ params }: { params: Promise<{ id: stri
         )}
       </div>
     </div>
+  );
+}
+
+export default function GameDetailsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-ink-subtle">Loading...</div>}>
+      <GameDetailsPageContent />
+    </Suspense>
   );
 }
