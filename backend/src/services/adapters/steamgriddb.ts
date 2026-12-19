@@ -271,7 +271,7 @@ export class SteamGridDBAdapter {
   ): Promise<string | null> {
     try {
       // Check for existing cached image
-      const cached = imageStorage.checkLocalFile(platform, gameId, 'game', 'grid');
+      const cached = await imageStorage.checkLocalFileAsync(platform, gameId, 'game', 'grid');
       if (cached) {
         logger.debug({ gameName, platform, gameId }, 'Grid image already cached for non-Steam game');
         return cached;

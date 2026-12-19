@@ -27,8 +27,11 @@ vi.mock('../../../src/utils/imageStorage.js', () => ({
     exists: vi.fn().mockReturnValue(false),
     getAbsolutePath: vi.fn().mockReturnValue('/fake/path'),
     checkLocalFile: vi.fn().mockReturnValue(undefined),
+    checkLocalFileAsync: vi.fn().mockReturnValue(undefined),
     checkLocalFiles: vi.fn().mockReturnValue([]),
+    checkLocalFilesAsync: vi.fn().mockReturnValue([]),
     checkCachedGameImages: vi.fn().mockReturnValue({}),
+    checkCachedGameImagesAsync: vi.fn().mockReturnValue({}),
   },
 }));
 
@@ -132,9 +135,11 @@ describe('SyncService', () => {
 
     await syncService.syncProfile(profile as any);
 
-    // A SyncOperation should have been created
+    // A SyncOperation should have been created and retain its final progress
     const op = await SyncOperation.findOne({ profileId: profile._id });
     expect(op).toBeTruthy();
+    expect(op?.status).toBe('completed');
+    expect(op?.progress).toBe(100);
   });
 
   it('syncProfile records failure for Xbox when credentials not configured', async () => {

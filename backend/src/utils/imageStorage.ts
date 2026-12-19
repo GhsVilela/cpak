@@ -49,7 +49,7 @@ export class ImageStorage {
       // (any extension) before doing any network I/O. This is especially important for
       // extension-less CDN URLs (e.g. Xbox: /image?url=...) where the URL-based pre-check
       // below would be skipped, causing unnecessary re-downloads every sync.
-      const existingPath = this.checkLocalFile(platform, gameId, achievementId, imageType);
+      const existingPath = await this.checkLocalFileAsync(platform, gameId, achievementId, imageType);
       if (existingPath) {
         logger.debug({ existingPath, platform, gameId, achievementId, imageType }, 'Image already cached locally, skipping download');
         return existingPath;
@@ -81,7 +81,7 @@ export class ImageStorage {
       if (urlExt) {
         const filename = `${this.sanitizeFilename(achievementId)}_${imageType}${urlExt}`;
         const filePath = path.join(gameDir, filename);
-        if (fs.existsSync(filePath)) {
+        if (await this.fileExists(filePath)) {
           const relativePath = this.getRelativePath(filePath);
           logger.debug({ filePath, relativePath, platform, gameId, imageType }, 'Image already exists, returning cached path');
           return relativePath;
@@ -236,7 +236,7 @@ export class ImageStorage {
       const filePath = path.join(gameDir, filename);
 
       // Check if file already exists (for the extension-less URL path, checked here after fetch)
-      if (fs.existsSync(filePath)) {
+      if (await this.fileExists(filePath)) {
         const relativePath = this.getRelativePath(filePath);
         logger.debug({ filePath, relativePath, platform, gameId, imageType }, 'Image already exists, returning cached path');
         return relativePath;
@@ -302,7 +302,7 @@ export class ImageStorage {
     timeoutSecs?: number,
   ): Promise<string | undefined> {
     // Cache hit — no download needed.
-    const cached = this.checkLocalFile(platform, gameId, achievementId, imageType);
+    const cached = await this.checkLocalFileAsync(platform, gameId, achievementId, imageType);
     if (cached) return cached;
 
     const gameDir = path.join(IMAGES_BASE_DIR, platform, gameId);
@@ -348,7 +348,7 @@ export class ImageStorage {
             break;
           }
           // Clean up partial file before retry.
-          fs.rmSync(destPath, { force: true });
+          await fs.promises.rm(destPath, { force: true });
           // Use longer backoff for 429 rate limits (3s base vs 2s).
           const retryBase = is429 ? 3_000 : WGET_RETRY_BASE_MS;
           logger.warn({ url, platform, gameId, imageType, attempt, err: msg }, `[wget] ${is429 ? 'Rate limited (429)' : isTimeout ? 'Timeout' : 'Server error (5xx)'} — retrying`);
@@ -357,9 +357,10 @@ export class ImageStorage {
       }
       if (wgetErr) throw wgetErr;
 
-      if (!fs.existsSync(destPath) || fs.statSync(destPath).size === 0) {
+      const downloadedStat = await fs.promises.stat(destPath).catch(() => null);
+      if (!downloadedStat || downloadedStat.size === 0) {
         logger.warn({ url, platform, gameId, imageType }, '[wget] Downloaded file is empty or missing');
-        fs.rmSync(destPath, { force: true });
+        await fs.promises.rm(destPath, { force: true });
         // Fallback: retry without MS CDN size params if they were present.
         const strippedUrl = this.stripMSCDNSizeParams(url);
         if (strippedUrl !== url) {
@@ -377,7 +378,7 @@ export class ImageStorage {
             .resize(600, 900, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
-          fs.rmSync(destPath, { force: true });
+          await fs.promises.rm(destPath, { force: true });
           destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_${imageType}.jpg`);
           await fs.promises.writeFile(destPath, resized);
         } catch (resizeErr) {
@@ -393,7 +394,7 @@ export class ImageStorage {
             .resize(1920, 620, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
-          fs.rmSync(destPath, { force: true });
+          await fs.promises.rm(destPath, { force: true });
           destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_hero.jpg`);
           await fs.promises.writeFile(destPath, resized);
         } catch (resizeErr) {
@@ -409,7 +410,7 @@ export class ImageStorage {
             .resize(64, 64, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
-          fs.rmSync(destPath, { force: true });
+          await fs.promises.rm(destPath, { force: true });
           destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_icon.jpg`);
           await fs.promises.writeFile(destPath, resized);
         } catch (resizeErr) {
@@ -441,7 +442,7 @@ export class ImageStorage {
             .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
             .webp({ quality: 85 })
             .toBuffer();
-          fs.rmSync(destPath, { force: true });
+          await fs.promises.rm(destPath, { force: true });
           destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_${imageType}.webp`);
           await fs.promises.writeFile(destPath, resized);
         } catch (resizeErr) {
@@ -454,7 +455,7 @@ export class ImageStorage {
       return relativePath;
     } catch (err) {
       // Clean up partial file if wget failed.
-      fs.rmSync(destPath, { force: true });
+      await fs.promises.rm(destPath, { force: true });
       logger.warn({ url, platform, gameId, imageType, err: String(err) }, '[wget] Download failed');
       // Fallback: retry without MS CDN size params if they were present.
       const strippedUrl = this.stripMSCDNSizeParams(url);
@@ -548,10 +549,69 @@ export class ImageStorage {
     return path.join(IMAGES_BASE_DIR, relativePath);
   }
 
+  private async fileExists(filePath: string): Promise<boolean> {
+    try {
+      await fs.promises.access(filePath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
-   * Check which standard game images (cover/grid, icon, hero) are already
-   * cached locally. Used by sync planning to determine how many games actually
-   * need a download before progress is reported.
+   * Async cache checks used by sync paths so large libraries do not block the
+   * event loop with synchronous directory reads.
+   */
+  async checkLocalFilesAsync(
+    platform: string,
+    gameId: string,
+    checks: Array<{ achievementId: string; imageType: ImageType }>,
+  ): Promise<Array<string | undefined>> {
+    const gameDir = path.join(IMAGES_BASE_DIR, platform, gameId);
+    let entries: string[];
+    try {
+      entries = await fs.promises.readdir(gameDir);
+    } catch {
+      return checks.map(() => undefined);
+    }
+
+    return checks.map(({ achievementId, imageType }) => {
+      const baseFilename = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+      const match = entries.find((entry) => entry === baseFilename || entry.startsWith(`${baseFilename}.`));
+      return match ? this.getRelativePath(path.join(gameDir, match)) : undefined;
+    });
+  }
+
+  async checkLocalFileAsync(
+    platform: string,
+    gameId: string,
+    achievementId: string,
+    imageType: ImageType,
+  ): Promise<string | undefined> {
+    return (await this.checkLocalFilesAsync(platform, gameId, [{ achievementId, imageType }]))[0];
+  }
+
+  async checkCachedGameImagesAsync(
+    platform: string,
+    gameId: string,
+  ): Promise<{ capsuleImagePath?: string; iconImagePath?: string; heroImagePath?: string }> {
+    const [grid, header, capsule, icon, hero] = await this.checkLocalFilesAsync(platform, gameId, [
+      { achievementId: 'game', imageType: 'grid' },
+      { achievementId: 'game', imageType: 'header' },
+      { achievementId: 'game', imageType: 'capsule' },
+      { achievementId: 'game', imageType: 'icon' },
+      { achievementId: 'game', imageType: 'hero' },
+    ]);
+
+    return {
+      capsuleImagePath: grid ?? header ?? capsule,
+      iconImagePath: icon,
+      heroImagePath: hero,
+    };
+  }
+
+  /** Check which standard game images (cover/grid, icon, hero) are already
+   * cached locally. Synchronous variant retained for callers outside sync.
    */
   checkCachedGameImages(
     platform: string,

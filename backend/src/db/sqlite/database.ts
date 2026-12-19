@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 import type { Database, SqlValue } from 'sql.js';
+import type { StatementSync } from 'node:sqlite';
 import { SCHEMA } from './schema.js';
 
 const require = createRequire(import.meta.url);
@@ -79,18 +80,29 @@ class SqlJsDriver implements Driver {
 }
 
 class NativeDriver implements Driver {
+  private readonly statements = new Map<string, StatementSync>();
+
   constructor(private readonly db: import('node:sqlite').DatabaseSync) {}
 
+  private statement(sql: string): StatementSync {
+    let prepared = this.statements.get(sql);
+    if (!prepared) {
+      prepared = this.db.prepare(sql);
+      this.statements.set(sql, prepared);
+    }
+    return prepared;
+  }
+
   get(sql: string, params: SqlValue[]): Record<string, SqlValue> | null {
-    return (this.db.prepare(sql).get(...params) as Record<string, SqlValue> | undefined) ?? null;
+    return (this.statement(sql).get(...(params as never[])) as unknown as Record<string, SqlValue> | undefined) ?? null;
   }
 
   all(sql: string, params: SqlValue[]): Record<string, SqlValue>[] {
-    return this.db.prepare(sql).all(...params) as Record<string, SqlValue>[];
+    return this.statement(sql).all(...(params as never[])) as unknown as Record<string, SqlValue>[];
   }
 
   run(sql: string, params: SqlValue[]): void {
-    this.db.prepare(sql).run(...params);
+    this.statement(sql).run(...(params as never[]));
   }
 
   exec(sql: string): void {
@@ -107,6 +119,7 @@ class NativeDriver implements Driver {
     } catch {
       // Checkpointing is best-effort; closing still flushes the WAL.
     }
+    this.statements.clear();
     this.db.close();
   }
 }
@@ -122,7 +135,12 @@ async function openNative(filePath: string): Promise<Driver | null> {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const db = new DatabaseSync(filePath);
   db.exec('PRAGMA journal_mode = WAL');
+  // WAL + NORMAL is durable across app crashes (power-loss window is tiny) and
+  // avoids a full fsync per write, which is critical during bulk syncs.
+  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec('PRAGMA busy_timeout = 5000');
   db.exec('PRAGMA foreign_keys = ON');
+  db.exec('PRAGMA temp_store = MEMORY');
   return new NativeDriver(db);
 }
 
@@ -140,6 +158,9 @@ async function openSqlJs(filePath: string): Promise<SqlJsDriver> {
 
 export class SqliteDatabase {
   private persistTimer: NodeJS.Timeout | null = null;
+  private transactionDepth = 0;
+  private dirty = false;
+  private lastMutationAt = 0;
 
   private constructor(
     private readonly driver: Driver,
@@ -159,6 +180,12 @@ export class SqliteDatabase {
     return instance;
   }
 
+  private markMutation(): void {
+    if (this.native) return;
+    this.dirty = true;
+    this.lastMutationAt = Date.now();
+  }
+
   get<T extends object = Record<string, SqlValue>>(sql: string, params: SqlValue[] = []): T | null {
     return this.driver.get(sql, params) as unknown as T | null;
   }
@@ -169,17 +196,47 @@ export class SqliteDatabase {
 
   run(sql: string, params: SqlValue[] = []): void {
     this.driver.run(sql, params);
+    this.markMutation();
   }
 
+  /**
+   * Execute synchronous database work inside a transaction. Nested calls use
+   * savepoints so repositories can compose transactional operations safely.
+   */
   transaction<T>(work: () => T): T {
-    this.driver.exec('BEGIN TRANSACTION');
+    const depth = this.transactionDepth;
+    const savepoint = depth > 0 ? `cpak_sp_${depth}` : null;
+
+    if (savepoint) {
+      this.driver.exec(`SAVEPOINT ${savepoint}`);
+    } else {
+      this.driver.exec('BEGIN IMMEDIATE');
+    }
+    this.transactionDepth = depth + 1;
+
     try {
       const result = work();
-      this.driver.exec('COMMIT');
+      if (savepoint) {
+        this.driver.exec(`RELEASE SAVEPOINT ${savepoint}`);
+      } else {
+        this.driver.exec('COMMIT');
+      }
+      this.markMutation();
       return result;
     } catch (error) {
-      this.driver.exec('ROLLBACK');
+      try {
+        if (savepoint) {
+          this.driver.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          this.driver.exec(`RELEASE SAVEPOINT ${savepoint}`);
+        } else {
+          this.driver.exec('ROLLBACK');
+        }
+      } catch {
+        // Preserve the original error.
+      }
       throw error;
+    } finally {
+      this.transactionDepth = depth;
     }
   }
 
@@ -189,19 +246,33 @@ export class SqliteDatabase {
       this.persistTimer = null;
     }
     this.driver.persist();
+    this.dirty = false;
   }
 
   /**
-   * Batch sql.js exports during bulk syncs. The native driver is a no-op
+   * Debounce sql.js exports during bulk syncs. The native driver is a no-op
    * because every statement is already durable.
    */
   schedulePersist(delayMs = 1000): void {
-    if (this.native || this.persistTimer) return;
-    this.persistTimer = setTimeout(() => {
-      this.persistTimer = null;
-      this.driver.persist();
-    }, delayMs);
-    this.persistTimer.unref?.();
+    if (this.native || !this.dirty || this.persistTimer) return;
+
+    const arm = (): void => {
+      const elapsed = Date.now() - this.lastMutationAt;
+      const wait = Math.max(0, delayMs - elapsed);
+      this.persistTimer = setTimeout(() => {
+        this.persistTimer = null;
+        if (!this.dirty) return;
+        if (Date.now() - this.lastMutationAt < delayMs) {
+          arm();
+          return;
+        }
+        this.driver.persist();
+        this.dirty = false;
+      }, wait);
+      this.persistTimer.unref?.();
+    };
+
+    arm();
   }
 
   close(): void {

@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSelector, { type SelectedProfileSummary } from '../../components/ProfileSelector';
 import GameGrid from '../../components/GameGrid';
 import GameToolbar from '../../components/GameToolbar';
@@ -154,6 +155,7 @@ function XboxPageContent() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const lastSyncNotified = useRef<string | null>(null);
+  const syncRequestInFlight = useRef(false);
 
   // Backup/Restore status (to block sync during backup/restore)
   const [backupRestoreStatus, setBackupRestoreStatus] = useState<BackupRestoreStatus | null>(null);
@@ -360,7 +362,7 @@ function XboxPageContent() {
     if (!selectedProfileId) return null;
 
     try {
-      const response = await fetch(`/api/sync/status?profileId=${selectedProfileId}`);
+      const response = await fetchWithTimeout(`/api/sync/status?profileId=${selectedProfileId}`, {}, 8000);
       if (response.ok) {
         const data = await response.json();
         setSyncStatus(data);
@@ -385,24 +387,31 @@ function XboxPageContent() {
     }
 
     const interval = setInterval(async () => {
-      const status = await loadSyncStatus();
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        const status = await loadSyncStatus();
 
-      if (!status?.current) {
-        clearInterval(interval);
-        setSyncPollInterval(null);
+        // Ignore transient fetch failures and keep polling.
+        if (status && !status.current) {
+          clearInterval(interval);
+          setSyncPollInterval(null);
 
-        if (status?.lastCompleted?.completedAt) {
-          const completedAt = status.lastCompleted.completedAt;
-          if (completedAt !== lastSyncNotified.current) {
-            if (status.lastCompleted.status === 'success') {
-              showToast('Sync completed successfully!', 'success');
-            } else {
-              showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+          if (status.lastCompleted?.completedAt) {
+            const completedAt = status.lastCompleted.completedAt;
+            if (completedAt !== lastSyncNotified.current) {
+              if (status.lastCompleted.status === 'success') {
+                showToast('Sync completed successfully!', 'success');
+              } else {
+                showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+              }
+              lastSyncNotified.current = completedAt;
+              setReloadTrigger((prev) => prev + 1);
             }
-            lastSyncNotified.current = completedAt;
-            setReloadTrigger((prev) => prev + 1);
           }
         }
+      } finally {
+        syncRequestInFlight.current = false;
       }
     }, 1000);
 

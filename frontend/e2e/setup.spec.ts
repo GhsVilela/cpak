@@ -21,26 +21,26 @@ test.describe('Add Account setup flows', () => {
     await expect(page).toHaveURL(/\/settings\/?$/);
   });
 
-  test('Steam setup validates required fields, toggles key visibility, creates profile and starts sync', async ({
+  test('Steam setup enables submit after required fields, toggles key visibility, creates profile and starts sync', async ({
     page,
     mockApi,
   }) => {
     await page.goto('/setup/?platform=steam');
-    await page.getByRole('button', { name: 'Setup Steam Profile' }).click();
-    await expect(page.locator('main [role="alert"]')).toHaveText(
-      'Steam API Key and Steam ID are required',
-    );
+    const submit = page.getByRole('button', { name: 'Setup Steam Profile' });
+    await expect(submit).toBeDisabled();
 
     await page.locator('#steam-id').fill('76561198000000999');
+    await expect(submit).toBeDisabled();
     const keyInput = page.locator('#steam-api-key');
     await keyInput.fill('steam-secret-key');
+    await expect(submit).toBeEnabled();
     await expect(keyInput).toHaveAttribute('type', 'password');
     await page.getByRole('button', { name: 'Show API Key' }).click();
     await expect(keyInput).toHaveAttribute('type', 'text');
     await page.getByRole('button', { name: 'Hide API Key' }).click();
     await expect(keyInput).toHaveAttribute('type', 'password');
 
-    await page.getByRole('button', { name: 'Setup Steam Profile' }).click();
+    await submit.click();
     await expect(page).toHaveURL(/\/steam\/\?profileId=steam-101$/);
     await expect(page.getByRole('heading', { name: 'Steam Library' })).toBeVisible();
 

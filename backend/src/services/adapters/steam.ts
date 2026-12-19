@@ -10,6 +10,7 @@ import { imageStorage } from '../../utils/imageStorage.js';
 import type { SteamGridDBAdapter } from './steamgriddb.js';
 import { createIGDBAdapter } from './igdb.js';
 import type { SyncProgressTracker } from '../syncProgress.js';
+import { yieldToEventLoop } from '../../utils/eventLoop.js';
 
 const STEAM_BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const STEAM_COMMUNITY_MIN_INTERVAL_MS = process.env.NODE_ENV === 'test' ? 0 : 500;
@@ -220,7 +221,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
         const data = await response.json() as any;
         return data.response?.players?.[0] || null;
       },
@@ -238,7 +239,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
         if (!response.ok) {
           throw new Error(`Steam API returned HTTP ${response.status} — your API key may be invalid or the profile may be private.`);
         }
@@ -259,7 +260,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
         if (!response.ok) {
           throw new Error(`Steam API returned HTTP ${response.status} — your API key may be invalid or the profile may be private.`);
         }
@@ -317,7 +318,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
         // Retryable server/rate-limit errors — throw so executeWithRetry can retry
         if (response.status === 429 || response.status >= 500) {
           throw new Error(`Steam API ${response.status} for achievements appId=${appId}`);
@@ -385,7 +386,7 @@ export class SteamAdapter {
       return await rateLimiter.executeWithRetry(
         'steam',
         async () => {
-          const response = await fetch(url);
+          const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
           if (response.status === 429 || response.status >= 500) {
             throw new Error(`Steam API ${response.status} for global achievement percentages appId=${appId}`);
           }
@@ -419,7 +420,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
         // Retryable server/rate-limit errors — throw so executeWithRetry can retry
         if (response.status === 429 || response.status >= 500) {
           throw new Error(`Steam API ${response.status} for schema appId=${appId}`);
@@ -449,7 +450,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
         // Retryable server/rate-limit errors — throw so executeWithRetry can retry
         if (response.status === 429 || response.status >= 500) {
           throw new Error(`Steam API ${response.status} for game achievements appId=${appId}`);
@@ -488,7 +489,7 @@ export class SteamAdapter {
     return rateLimiter.executeWithRetry(
       'steam',
       async () => {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
         if (response.status === 429 || response.status >= 500) {
           throw new Error(`Steam API ${response.status} for user achievements appId=${appId}`);
         }
@@ -1056,7 +1057,10 @@ export class SteamAdapter {
     // Set total games count immediately for progress tracking
     if (syncOperation) {
       syncOperation.totalGames = games.length;
-      await syncOperation.save();
+      await SyncOperation.findByIdAndUpdate(
+        syncOperation._id,
+        { $set: { totalGames: games.length } },
+      );
       logger.info({ syncOperationId: syncOperation._id, totalGames: games.length }, 'Set totalGames for progress tracking');
     }
 
@@ -1445,7 +1449,7 @@ export class SteamAdapter {
 
       for (let index = 0; index < games.length; index++) {
         const game = games[index];
-        const cached = imageStorage.checkCachedGameImages('steam', game.appId.toString());
+        const cached = await imageStorage.checkCachedGameImagesAsync('steam', game.appId.toString());
         if (cached.capsuleImagePath && cached.iconImagePath && cached.heroImagePath) {
           cachedGameImages.set(game.appId, cached);
         } else {
@@ -1494,18 +1498,27 @@ export class SteamAdapter {
 
     let imagesCompleted = 0;
 
-    const gameImageResults = await Promise.all(
-      gamesToDownload.map(async (game) => {
+    const gameImageResults: Array<{
+      appId: number;
+      capsuleImagePath?: string;
+      heroImagePath?: string;
+      iconImagePath?: string;
+    }> = [];
+
+    for (let chunkStart = 0; chunkStart < gamesToDownload.length; chunkStart += 150) {
+      const chunk = gamesToDownload.slice(chunkStart, chunkStart + 150);
+      const chunkResults = await Promise.all(
+      chunk.map(async (game) => {
         const result = await concurrencyController.execute(async () => {
           let imagePath: string | undefined;
 
           // Priority 1: Check for any existing local files first (grid, header, or capsule)
-          imagePath = imageStorage.checkLocalFile('steam', game.appId.toString(), 'game', 'grid');
+          imagePath = await imageStorage.checkLocalFileAsync('steam', game.appId.toString(), 'game', 'grid');
           if (!imagePath) {
-            imagePath = imageStorage.checkLocalFile('steam', game.appId.toString(), 'game', 'header');
+            imagePath = await imageStorage.checkLocalFileAsync('steam', game.appId.toString(), 'game', 'header');
           }
           if (!imagePath) {
-            imagePath = imageStorage.checkLocalFile('steam', game.appId.toString(), 'game', 'capsule');
+            imagePath = await imageStorage.checkLocalFileAsync('steam', game.appId.toString(), 'game', 'capsule');
           }
 
           // Priority 2: Try direct Steam CDN library grid URL
@@ -1584,7 +1597,7 @@ export class SteamAdapter {
             // Hero: Steam CDN library_hero.jpg
             (async (): Promise<string | undefined> => {
               try {
-                const cached = imageStorage.checkLocalFile('steam', game.appId.toString(), 'game', 'hero');
+                const cached = await imageStorage.checkLocalFileAsync('steam', game.appId.toString(), 'game', 'hero');
                 if (cached) return cached;
                 return await imageStorage.downloadAndStore(
                   `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.appId}/library_hero.jpg`,
@@ -1598,7 +1611,7 @@ export class SteamAdapter {
             // Icon: SteamGridDB icon → Steam CDN header.jpg fallback (resized to 64×64 by imageStorage)
             (async (): Promise<string | undefined> => {
               try {
-                const cached = imageStorage.checkLocalFile('steam', game.appId.toString(), 'game', 'icon');
+                const cached = await imageStorage.checkLocalFileAsync('steam', game.appId.toString(), 'game', 'icon');
                 if (cached) return cached;
 
                 // 1. SteamGridDB icon (proper game icons designed for icon display)
@@ -1656,7 +1669,12 @@ export class SteamAdapter {
 
         return result;
       }),
-    );
+      );
+      gameImageResults.push(...chunkResults);
+      if (chunkStart + 150 < gamesToDownload.length) {
+        await yieldToEventLoop();
+      }
+    }
 
     // Update imagesCompleted count on the sync operation
     const imagesDownloaded = gameImageResults.filter((r) => r.capsuleImagePath).length + cachedGameImages.size;
@@ -1754,12 +1772,12 @@ export class SteamAdapter {
             },
             'Failed to download Steam image from both CDN paths',
           );
-          return imageStorage.checkLocalFile('steam', appId.toString(), achievementId, imageType);
+          return await imageStorage.checkLocalFileAsync('steam', appId.toString(), achievementId, imageType);
         }
       }
 
       logger.warn({ appId, achievementId, imageType, error: primaryMessage }, 'Failed to download Steam image');
-      return imageStorage.checkLocalFile('steam', appId.toString(), achievementId, imageType);
+      return await imageStorage.checkLocalFileAsync('steam', appId.toString(), achievementId, imageType);
     }
   }
 
@@ -1819,7 +1837,7 @@ export class SteamAdapter {
           checks.push({ achievementId: achievement.achievementId, imageType: 'iconGray' });
         }
 
-        const cachedPaths = imageStorage.checkLocalFiles('steam', appId.toString(), checks);
+        const cachedPaths = await imageStorage.checkLocalFilesAsync('steam', appId.toString(), checks);
 
         appAchievements.forEach((achievement, index) => {
           const key = `${achievement.appId}:${achievement.achievementId}`;
@@ -1873,8 +1891,12 @@ export class SteamAdapter {
       }
     }
 
-    const iconResults = await Promise.all(
-      achievementsToDownload.map(async (achievement) => {
+    const iconResults: Array<{ key: string; iconPath?: string; iconGrayPath?: string } | null> = [];
+
+    for (let chunkStart = 0; chunkStart < achievementsToDownload.length; chunkStart += 150) {
+      const chunk = achievementsToDownload.slice(chunkStart, chunkStart + 150);
+      const chunkResults = await Promise.all(
+      chunk.map(async (achievement) => {
         const result = await concurrencyController.execute(async () => {
           const downloads: Promise<string | undefined>[] = [];
 
@@ -1942,7 +1964,12 @@ export class SteamAdapter {
 
         return result;
       }),
-    );
+      );
+      iconResults.push(...chunkResults);
+      if (chunkStart + 150 < achievementsToDownload.length) {
+        await yieldToEventLoop();
+      }
+    }
 
     for (const result of iconResults) {
       if (!result) continue;
@@ -1987,7 +2014,7 @@ export class SteamAdapter {
       'steam-store',
       async () => {
         try {
-          const response = await fetch(url);
+          const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
           const data = await response.json() as any;
           
           if (!data[appId]?.success || !data[appId]?.data) {

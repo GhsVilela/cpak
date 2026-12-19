@@ -17,9 +17,60 @@ import { markSyncAsCompleted, isSyncCancelled } from './syncCancellation.js';
 import { SyncProgressTracker } from './syncProgress.js';
 import { imageStorage } from '../utils/imageStorage.js';
 import { isUnknownGameTitle, selectGameTitle } from '../utils/gameTitle.js';
+import { yieldToEventLoop } from '../utils/eventLoop.js';
 import pLimit from 'p-limit';
 
 class SyncService {
+  /** Mark sync operations left running by a previous process as interrupted. */
+  async recoverInterruptedSyncOperations(): Promise<void> {
+    let interrupted: any[] = [];
+    try {
+      interrupted = await SyncOperation.find({ status: { $in: ['pending', 'running'] } }) as any[];
+    } catch (error) {
+      logger.warn({ error }, 'Failed to check for interrupted sync operations');
+      return;
+    }
+
+    for (const op of interrupted) {
+      try {
+        const now = new Date();
+        const errors = Array.isArray(op.syncErrors) ? [...op.syncErrors] : [];
+        if (errors.length < 100) {
+          errors.push({
+            gameId: 'startup',
+            message: 'Sync interrupted by backend restart',
+            timestamp: now,
+          });
+        }
+        await SyncOperation.updateOne(
+          { _id: op._id },
+          { $set: { status: 'failed', completedAt: now, syncErrors: errors } },
+        );
+        await SyncRun.create({
+          profileId: op.profileId,
+          platform: op.platform,
+          startedAt: op.startedAt,
+          completedAt: now,
+          status: 'failed',
+          error: 'Sync interrupted by backend restart',
+        });
+        logger.warn({ syncOperationId: op._id, platform: op.platform }, 'Marked interrupted sync as failed');
+      } catch (error) {
+        logger.warn({ error, syncOperationId: op._id }, 'Failed to recover interrupted sync operation');
+      }
+    }
+  }
+
+  /**
+   * Persist only the fields owned by the sync service. A full document save
+   * overwrites progress/phase fields written by SyncProgressTracker with the
+   * stale values still held on the in-memory object.
+   */
+  private async updateSyncOperation(syncOperation: any, updates: Record<string, unknown>): Promise<void> {
+    Object.assign(syncOperation, updates);
+    await SyncOperation.updateOne({ _id: syncOperation._id }, { $set: updates });
+  }
+
   async syncProfile(profile: IProfile): Promise<void> {
     const startTime = new Date();
     logger.info({ platform: profile.platform, profileId: profile.profileId }, 'Starting sync');
@@ -65,7 +116,9 @@ class SyncService {
       if (syncOperation.iconDownloadsPending > 0) {
         syncOperation.iconDownloadsCompleted = syncOperation.iconDownloadsPending;
       }
-      await syncOperation.save();
+      await this.updateSyncOperation(syncOperation, {
+        iconDownloadsCompleted: syncOperation.iconDownloadsCompleted,
+      });
 
       await progress.begin('finalizing', 1, 'Finalizing sync...');
       await progress.finish('Sync complete');
@@ -81,9 +134,10 @@ class SyncService {
       await new Promise(resolve => setTimeout(resolve, 2000));
 
       // T033: Mark SyncOperation as completed with final statistics
-      syncOperation.status = 'completed';
-      syncOperation.completedAt = new Date();
-      await syncOperation.save();
+      await this.updateSyncOperation(syncOperation, {
+        status: 'completed',
+        completedAt: new Date(),
+      });
 
       // Record successful sync
       await SyncRun.create({
@@ -105,28 +159,41 @@ class SyncService {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const errorStack = error instanceof Error ? error.stack : undefined;
+      const failurePhase = progress.getPhase();
       logger.error({ 
         error: errorMessage,
         stack: errorStack,
+        phase: failurePhase,
         platform: profile.platform, 
         profileId: profile.profileId,
         syncOperationId: syncOperation._id,
       }, 'Sync failed');
 
-      // T033: Mark SyncOperation as failed
-      syncOperation.status = 'failed';
-      syncOperation.completedAt = new Date();
-      await syncOperation.save();
+      // T033: Mark SyncOperation as failed. Failure bookkeeping must never
+      // mask the original error or leave the operation stuck as running.
+      try {
+        await this.updateSyncOperation(syncOperation, {
+          status: 'failed',
+          completedAt: new Date(),
+          syncErrors: syncOperation.syncErrors,
+        });
+      } catch (statusError) {
+        logger.error({ error: statusError, syncOperationId: syncOperation._id }, 'Failed to persist failed sync status');
+      }
 
       // Record failed sync
-      await SyncRun.create({
-        profileId: profile._id,
-        platform: profile.platform,
-        startedAt: startTime,
-        completedAt: new Date(),
-        status: 'failed',
-        error: errorMessage,
-      });
+      try {
+        await SyncRun.create({
+          profileId: profile._id,
+          platform: profile.platform,
+          startedAt: startTime,
+          completedAt: new Date(),
+          status: 'failed',
+          error: `${failurePhase}: ${errorMessage}`,
+        });
+      } catch (runError) {
+        logger.error({ error: runError, syncOperationId: syncOperation._id }, 'Failed to record failed sync run');
+      }
 
       // Clean up cancellation tracking
       markSyncAsCompleted(syncOperation._id.toString());
@@ -192,19 +259,21 @@ class SyncService {
     );
 
     // T031: Update SyncOperation with final counts
-    syncOperation.totalGames = result.games.length;
-    syncOperation.totalAchievements = result.achievements.length;
-    syncOperation.iconDownloadsPending = result.achievements.length;
+    const syncFields: Record<string, unknown> = {
+      totalGames: result.games.length,
+      totalAchievements: result.achievements.length,
+      iconDownloadsPending: result.achievements.length,
+    };
     
     // T032: Update adaptive parameters from steam adapter
     if (result.adaptiveStats) {
-      syncOperation.adaptiveParams = {
+      syncFields.adaptiveParams = {
         batchSize: result.adaptiveStats.finalBatchSize,
         concurrency: result.adaptiveStats.finalConcurrency,
         delay: result.adaptiveStats.finalDelay,
       };
     }
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, syncFields);
 
     await progress.complete('Achievement data fetched', {
       totalGames: result.games.length,
@@ -246,8 +315,12 @@ class SyncService {
     await performanceMonitor.measureDbQuery(
       'syncService.upsertGames',
       async () => {
-        return Promise.all(
-          result.games.map(async (game) => {
+        const saveBatchSize = 250;
+        for (let i = 0; i < result.games.length; i += saveBatchSize) {
+          const batch = result.games.slice(i, i + saveBatchSize);
+          const bulkOps: any[] = [];
+
+          for (const game of batch) {
             const updateData: any = {
               platform: 'steam',
               title: selectGameTitle(game.appId, game.name, previousTitles.get(game.appId.toString())),
@@ -280,34 +353,42 @@ class SyncService {
               updateData.heroImagePath = imagePaths.heroImagePath;
             }
 
-            const saved = await Game.findOneAndUpdate(
-              { profileId: profile._id, platform: 'steam', gameId: game.appId.toString() },
-              { $set: updateData },
-              { upsert: true, new: true }
-            ).catch((error) => {
-              // T034: Capture game-level errors
-              const errorMessage = error instanceof Error ? error.message : String(error);
+            bulkOps.push({
+              updateOne: {
+                filter: { profileId: profile._id, platform: 'steam', gameId: game.appId.toString() },
+                update: { $set: updateData },
+                upsert: true,
+              },
+            });
+          }
+
+          try {
+            await Game.bulkWrite(bulkOps, { ordered: false });
+          } catch (error) {
+            // T034: Capture game-level errors
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            if (syncOperation.syncErrors.length < 100) {
               syncOperation.syncErrors.push({
-                gameId: game.appId.toString(),
-                message: `Failed to upsert game: ${errorMessage}`,
+                gameId: 'batch',
+                message: `Failed to upsert games starting at ${i}: ${errorMessage}`,
                 timestamp: new Date(),
               });
-              syncOperation.gamesFailed++;
-              logger.error({ error, gameId: game.appId }, 'Failed to upsert game');
-              return null;
-            });
-
-            savedGames++;
-            if (savedGames % 50 === 0 || savedGames === result.games.length) {
-              await progress.update(
-                savedGames,
-                `Saving games... (${savedGames}/${result.games.length})`,
-                { gamesProcessed: savedGames },
-              );
             }
-            return saved;
-          })
-        );
+            syncOperation.gamesFailed += batch.length;
+            logger.error({ error, batchStart: i, batchSize: batch.length }, 'Failed to upsert game batch');
+          }
+
+          savedGames += batch.length;
+          await progress.update(
+            savedGames,
+            `Saving games... (${savedGames}/${result.games.length})`,
+            { gamesProcessed: savedGames },
+          );
+
+          if (i + saveBatchSize < result.games.length) {
+            await yieldToEventLoop();
+          }
+        }
       }
     );
 
@@ -323,35 +404,47 @@ class SyncService {
     // Guarded on a non-empty result set to avoid wiping the library if the sync
     // produced nothing.
     if (result.games.length > 0) {
-      const syncedGameIds = result.games.map((g) => g.appId.toString());
-      const staleGames = await Game.find(
-        { profileId: profile._id, platform: 'steam', gameId: { $nin: syncedGameIds } },
-        { _id: 1, gameId: 1, title: 1 }
-      ).lean();
+      try {
+        const syncedGameIds = result.games.map((g) => g.appId.toString());
+        const staleGames = await Game.find(
+          { profileId: profile._id, platform: 'steam', gameId: { $nin: syncedGameIds } },
+          { _id: 1, gameId: 1, title: 1 }
+        ).lean();
 
-      if (staleGames.length > 0) {
-        const staleIds = staleGames.map((g) => g._id);
-        const gamesWithUnlocks = await Achievement.distinct('gameId', {
-          profileId: profile._id,
-          platform: 'steam',
-          gameId: { $in: staleIds },
-          unlockedAt: { $exists: true, $ne: null },
-        });
-        const gamesWithUnlocksSet = new Set(gamesWithUnlocks.map((id) => id.toString()));
-        const deletableIds = staleIds.filter((id) => !gamesWithUnlocksSet.has(id.toString()));
+        if (staleGames.length > 0) {
+          const staleIds = staleGames.map((g) => g._id);
+          const gamesWithUnlocks = await Achievement.distinct('gameId', {
+            profileId: profile._id,
+            platform: 'steam',
+            gameId: { $in: staleIds },
+            unlockedAt: { $exists: true, $ne: null },
+          });
+          const gamesWithUnlocksSet = new Set(gamesWithUnlocks.map((id) => id.toString()));
+          const deletableIds = staleIds.filter((id) => !gamesWithUnlocksSet.has(id.toString()));
 
-        if (deletableIds.length > 0) {
-          await Achievement.deleteMany({ profileId: profile._id, gameId: { $in: deletableIds } });
-          await Game.deleteMany({ _id: { $in: deletableIds } });
+          if (deletableIds.length > 0) {
+            await Achievement.deleteMany({ profileId: profile._id, gameId: { $in: deletableIds } });
+            await Game.deleteMany({ _id: { $in: deletableIds } });
+          }
+
+          if (deletableIds.length > 0 || gamesWithUnlocksSet.size > 0) {
+            logger.info({
+              profileId: profile.profileId,
+              removed: deletableIds.length,
+              keptWithHistory: gamesWithUnlocksSet.size,
+            }, 'Reconciled stale Steam games');
+          }
         }
-
-        if (deletableIds.length > 0 || gamesWithUnlocksSet.size > 0) {
-          logger.info({
-            profileId: profile.profileId,
-            removed: deletableIds.length,
-            keptWithHistory: gamesWithUnlocksSet.size,
-          }, 'Reconciled stale Steam games');
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (syncOperation.syncErrors.length < 100) {
+          syncOperation.syncErrors.push({
+            gameId: 'reconcile',
+            message: `Stale game reconciliation failed: ${errorMessage}`,
+            timestamp: new Date(),
+          });
         }
+        logger.warn({ error: errorMessage, syncOperationId: syncOperation._id }, 'Stale game reconciliation failed (sync will continue)');
       }
     }
 
@@ -440,8 +533,6 @@ class SyncService {
         message: `Failed to pre-fetch games: ${errorMessage}`,
         timestamp: new Date(),
       });
-      syncOperation.status = 'failed';
-      await syncOperation.save();
       throw error;
     }
 
@@ -464,8 +555,10 @@ class SyncService {
       .map((game) => gameIdToMongoId.get(game.appId.toString()))
       .filter((id): id is NonNullable<typeof id> => !!id);
 
-    const localAchievements = gameMongoIds.length > 0
-      ? await performanceMonitor.measureDbQuery(
+    let localAchievements: any[] = [];
+    if (gameMongoIds.length > 0) {
+      try {
+        localAchievements = await performanceMonitor.measureDbQuery(
           'syncService.fetchLocalAchievements',
           async () => Achievement.find(
             {
@@ -475,8 +568,19 @@ class SyncService {
             },
             { _id: 1, gameId: 1, achievementId: 1, unlockedAt: 1 }
           ).lean()
-        )
-      : [];
+        ) as any[];
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (syncOperation.syncErrors.length < 100) {
+          syncOperation.syncErrors.push({
+            gameId: 'reconcile',
+            message: `Failed to load local achievements for reconciliation: ${errorMessage}`,
+            timestamp: new Date(),
+          });
+        }
+        logger.warn({ error: errorMessage, syncOperationId: syncOperation._id }, 'Failed to load local achievements for reconciliation (skipping stale cleanup)');
+      }
+    }
 
     const localByGameId = new Map<string, typeof localAchievements>();
     for (const achievement of localAchievements) {
@@ -686,6 +790,9 @@ class SyncService {
             }
           }
         }
+        if (i + batchSize < result.achievements.length) {
+          await yieldToEventLoop();
+        }
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -702,39 +809,62 @@ class SyncService {
         message: `Achievement upsert phase failed: ${errorMessage}`,
         timestamp: new Date(),
       });
-      syncOperation.status = 'failed';
-      await syncOperation.save();
-      
       throw error;
     }
 
     // Apply retained-history markers and remove stale locked rows only after
     // the current achievements have been upserted, so a row cannot be deleted
     // and immediately re-created in the same sync.
-    const statusBatchSize = 1000;
+    const statusBatchSize = 500;
     const applyAvailability = async (ids: any[], availability: 'archived' | 'removed') => {
       for (let i = 0; i < ids.length; i += statusBatchSize) {
         await Achievement.updateMany(
           { _id: { $in: ids.slice(i, i + statusBatchSize) } },
           { $set: { availability } },
         );
+        if (i + statusBatchSize < ids.length) await yieldToEventLoop();
       }
     };
 
-    await applyAvailability(archivedStatusIds, 'archived');
-    await applyAvailability(removedStatusIds, 'removed');
+    try {
+      await applyAvailability(archivedStatusIds, 'archived');
+      await applyAvailability(removedStatusIds, 'removed');
 
-    for (let i = 0; i < staleAchievementIds.length; i += statusBatchSize) {
-      await Achievement.deleteMany({ _id: { $in: staleAchievementIds.slice(i, i + statusBatchSize) } });
+      for (let i = 0; i < staleAchievementIds.length; i += statusBatchSize) {
+        await Achievement.deleteMany({ _id: { $in: staleAchievementIds.slice(i, i + statusBatchSize) } });
+        if (i + statusBatchSize < staleAchievementIds.length) await yieldToEventLoop();
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      if (syncOperation.syncErrors.length < 100) {
+        syncOperation.syncErrors.push({
+          gameId: 'reconcile',
+          message: `Achievement availability cleanup failed: ${errorMessage}`,
+          timestamp: new Date(),
+        });
+      }
+      logger.warn({ error: errorMessage, syncOperationId: syncOperation._id }, 'Achievement availability cleanup failed (sync will continue)');
     }
 
     // Re-apply the final active-only counts. This also covers local unlocks
     // that Steam reported as locked but we intentionally preserve.
     if (gameCountUpdates.length > 0) {
-      await performanceMonitor.measureDbQuery(
-        'syncService.updateGameAchievementCounts',
-        async () => Game.bulkWrite(gameCountUpdates, { ordered: false }),
-      );
+      try {
+        await performanceMonitor.measureDbQuery(
+          'syncService.updateGameAchievementCounts',
+          async () => Game.bulkWrite(gameCountUpdates, { ordered: false }),
+        );
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        if (syncOperation.syncErrors.length < 100) {
+          syncOperation.syncErrors.push({
+            gameId: 'reconcile',
+            message: `Failed to update game achievement counts: ${errorMessage}`,
+            timestamp: new Date(),
+          });
+        }
+        logger.warn({ error: errorMessage, syncOperationId: syncOperation._id }, 'Failed to update game achievement counts (sync will continue)');
+      }
     }
 
     logger.info({
@@ -746,7 +876,10 @@ class SyncService {
     }, 'Finished reconciliation of Steam achievements');
 
     // T031: Final update of achievements synced
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, {
+      achievementsSynced: syncOperation.achievementsSynced,
+      syncErrors: syncOperation.syncErrors,
+    });
 
     logger.info({
       syncOperationId: syncOperation._id,
@@ -895,10 +1028,11 @@ class SyncService {
 
     const gamesWithAchievements = titles.filter((t) => t.inEarnedScan || t.currentAchievements > 0).length;
 
-    syncOperation.totalGames = gamesWithAchievements;
-    syncOperation.totalAchievements = totalAchievements;
-    syncOperation.iconDownloadsPending = totalAchievements; // one icon per achievement
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, {
+      totalGames: gamesWithAchievements,
+      totalAchievements,
+      iconDownloadsPending: totalAchievements, // one icon per achievement
+    });
 
     await progress.complete('Xbox library loaded', {
       totalGames: gamesWithAchievements,
@@ -985,8 +1119,10 @@ class SyncService {
       titles, xuid, xstsToken, userHash, syncOperation, gameIdToMongoId, gameImageMap, progress,
     );
 
-    syncOperation.achievementsSynced = achievementsSynced;
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, {
+      achievementsSynced,
+      syncErrors: syncOperation.syncErrors,
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1077,10 +1213,11 @@ class SyncService {
       title.definedTrophies.platinum
     ), 0);
 
-    syncOperation.totalGames = titles.length;
-    syncOperation.totalAchievements = plannedTrophies;
-    syncOperation.iconDownloadsPending = plannedTrophies;
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, {
+      totalGames: titles.length,
+      totalAchievements: plannedTrophies,
+      iconDownloadsPending: plannedTrophies,
+    });
 
     await progress.complete('PlayStation library loaded', {
       totalGames: titles.length,
@@ -1110,7 +1247,7 @@ class SyncService {
 
     for (let index = 0; index < titles.length; index++) {
       const title = titles[index];
-      const cached = imageStorage.checkCachedGameImages('playstation', title.npCommunicationId);
+      const cached = await imageStorage.checkCachedGameImagesAsync('playstation', title.npCommunicationId);
       if (cached.capsuleImagePath && cached.iconImagePath && cached.heroImagePath) {
         gameImageMap.set(title.npCommunicationId, cached);
       } else {
@@ -1231,8 +1368,9 @@ class SyncService {
       }
     }
 
-    syncOperation.totalAchievements = actualTrophies;
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, {
+      totalAchievements: actualTrophies,
+    });
 
     await progress.complete('Trophy data fetched', {
       totalAchievements: actualTrophies,
@@ -1263,7 +1401,7 @@ class SyncService {
     );
 
     for (const fetched of fetchedTitles) {
-      const cachedPaths = imageStorage.checkLocalFiles(
+      const cachedPaths = await imageStorage.checkLocalFilesAsync(
         'playstation',
         fetched.title.npCommunicationId,
         fetched.definitions.map((definition) => ({
@@ -1485,8 +1623,10 @@ class SyncService {
       }
     }
 
-    syncOperation.achievementsSynced = achievementsSynced;
-    await syncOperation.save();
+    await this.updateSyncOperation(syncOperation, {
+      achievementsSynced,
+      syncErrors: syncOperation.syncErrors,
+    });
 
     await progress.complete('Games and trophies saved', {
       gamesProcessed: fetchedTitles.length,

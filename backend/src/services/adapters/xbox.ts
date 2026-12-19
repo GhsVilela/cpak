@@ -2517,7 +2517,7 @@ export class XboxAdapter {
 
       for (let index = 0; index < eligibleTitles.length; index++) {
         const title = eligibleTitles[index];
-        const cached = imageStorage.checkCachedGameImages('xbox', title.titleId);
+        const cached = await imageStorage.checkCachedGameImagesAsync('xbox', title.titleId);
         if (cached.capsuleImagePath && cached.iconImagePath && cached.heroImagePath) {
           cachedGameImages.set(title.titleId, cached);
         } else {
@@ -2571,7 +2571,7 @@ export class XboxAdapter {
           let imageSource = 'none';
 
           // Priority 1: Existing local cache
-          imagePath = imageStorage.checkLocalFile('xbox', title.titleId, 'game', 'grid') || undefined;
+          imagePath = await imageStorage.checkLocalFileAsync('xbox', title.titleId, 'game', 'grid') || undefined;
           if (imagePath) {
             logger.info({ titleId: title.titleId, name: title.name, imagePath }, '[IMG P1] Cache hit for grid');
           }
@@ -2720,7 +2720,7 @@ export class XboxAdapter {
             // Hero: Emerald SuperHeroArt → Display Catalog → SteamGridDB hero → titleImageUrl fallback
             (async (): Promise<string | undefined> => {
               try {
-                const cached = imageStorage.checkLocalFile('xbox', title.titleId, 'game', 'hero');
+                const cached = await imageStorage.checkLocalFileAsync('xbox', title.titleId, 'game', 'hero');
                 if (cached) return cached;
 
                 // 1. Emerald SuperHeroArt (wide landscape banner)
@@ -2800,7 +2800,7 @@ export class XboxAdapter {
             // Icon: SteamGridDB icon → titleImageUrl → capsule image fallback
             (async (): Promise<string | undefined> => {
               try {
-                const cached = imageStorage.checkLocalFile('xbox', title.titleId, 'game', 'icon');
+                const cached = await imageStorage.checkLocalFileAsync('xbox', title.titleId, 'game', 'icon');
                 if (cached) return cached;
 
                 // 1. SteamGridDB icon (proper game icons designed for icon display)
@@ -3109,7 +3109,10 @@ export class XboxAdapter {
 
     syncOperation.totalGames = fetchedTitles.length;
     syncOperation.totalAchievements = plannedAchievements;
-    await syncOperation.save();
+    await SyncOperation.findByIdAndUpdate(
+      syncOperation._id,
+      { $set: { totalGames: fetchedTitles.length, totalAchievements: plannedAchievements } },
+    );
 
     // -----------------------------------------------------------------------
     // Pass 2: download achievement icons (after an exact cache pre-check).
@@ -3140,7 +3143,7 @@ export class XboxAdapter {
         const achievementsWithIcons = fetched.achievements.filter((achievement) => !!achievement.iconUrl);
         if (achievementsWithIcons.length === 0) continue;
 
-        const cachedPaths = imageStorage.checkLocalFiles(
+        const cachedPaths = await imageStorage.checkLocalFilesAsync(
           'xbox',
           fetched.title.titleId,
           achievementsWithIcons.map((achievement) => ({
@@ -3223,7 +3226,7 @@ export class XboxAdapter {
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);
               logger.warn({ url: work.achievement.iconUrl, titleId: work.title.titleId, achievementId: work.achievement.achievementId, isXbox360: work.isXbox360, err: msg }, 'Xbox achievement icon download failed');
-              iconPath = imageStorage.checkLocalFile('xbox', work.title.titleId, work.achievement.achievementId, 'icon') || undefined;
+              iconPath = await imageStorage.checkLocalFileAsync('xbox', work.title.titleId, work.achievement.achievementId, 'icon') || undefined;
             }
 
             iconsCompleted++;
@@ -3490,7 +3493,10 @@ export class XboxAdapter {
       logger.info({ syncOperationId: syncOperation._id }, 'Xbox sync cancelled');
     }
 
-    await syncOperation.save();
+    await SyncOperation.findByIdAndUpdate(
+      syncOperation._id,
+      { $set: { adaptiveParams: syncOperation.adaptiveParams } },
+    );
     return achievementsSynced;
   }
 }

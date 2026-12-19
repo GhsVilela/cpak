@@ -132,6 +132,13 @@ export async function runDeferredStartupTasks(app: FastifyInstance): Promise<voi
   }
 
   try {
+    const { syncService } = await import('../services/syncService.js');
+    await syncService.recoverInterruptedSyncOperations();
+  } catch (error) {
+    app.log.warn({ error }, 'Failed to recover interrupted sync operations');
+  }
+
+  try {
     const scheduler = await getSchedulerService();
     await scheduler.start();
     app.log.info('Scheduler started for automatic profile syncs');

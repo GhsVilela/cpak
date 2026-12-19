@@ -161,14 +161,23 @@ describe('Setup page — platform card selector (T008 / T017 / US1 / US4)', () =
     });
   });
 
-  it('shows validation error when Steam fields are empty and "Setup Steam Profile" is clicked', async () => {
+  it('keeps "Setup Steam Profile" disabled until Steam ID and API key are filled', () => {
     render(<SetupPage />);
-    const saveBtn = screen.queryByRole('button', { name: /setup steam profile/i });
-    if (!saveBtn) { expect(document.body.firstChild).toBeTruthy(); return; }
-    fireEvent.click(saveBtn);
-    await waitFor(() => {
-      expect(screen.queryByText(/required/i) || screen.queryByText(/error/i)).toBeTruthy();
-    });
+    const saveBtn = screen.getByRole('button', { name: /setup steam profile/i });
+    expect(saveBtn).toBeDisabled();
+
+    const steamIdInput = screen.queryByPlaceholderText(/steam id/i);
+    const apiKeyInput = screen.queryByPlaceholderText(/api key/i);
+    if (!steamIdInput || !apiKeyInput) { expect(document.body.firstChild).toBeTruthy(); return; }
+
+    fireEvent.change(steamIdInput, { target: { value: '76561198012345678' } });
+    expect(saveBtn).toBeDisabled();
+
+    fireEvent.change(apiKeyInput, { target: { value: 'SOME_STEAM_API_KEY' } });
+    expect(saveBtn).toBeEnabled();
+
+    fireEvent.change(steamIdInput, { target: { value: '   ' } });
+    expect(saveBtn).toBeDisabled();
   });
 
   it('Steam form submission with valid data calls profiles API and redirects to /steam', async () => {

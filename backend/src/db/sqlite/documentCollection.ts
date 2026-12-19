@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { aggregate as mingoAggregate, find as mingoFind, update as mingoUpdate } from 'mingo';
 import type { SqliteDatabase } from './database.js';
 import { getSqliteDatabase } from './connection.js';
+import { DB_WRITE_BATCH_SIZE, yieldToEventLoop } from '../../utils/eventLoop.js';
 
 export type PlainDocument = Record<string, unknown> & { _id: string };
 
@@ -245,47 +246,145 @@ export class SqliteDocumentCollection {
     return map;
   }
 
-  private lookup(filter: Record<string, unknown>): PlainDocument | null {
-    filter = normalizeCriteria(filter) as Record<string, unknown>;
-    const id = filter._id;
-    if (typeof id === 'string' && Object.keys(filter).length === 1) {
-      return this.byId.get(id) ?? null;
+  private indexedLookup(filter: Record<string, unknown>): {
+    covered: boolean;
+    document: PlainDocument | null;
+  } {
+    const criteria = normalizeCriteria(filter) as Record<string, unknown>;
+    const id = criteria._id;
+    if (typeof id === 'string' && Object.keys(criteria).length === 1) {
+      return { covered: true, document: this.byId.get(id) ?? null };
     }
 
     for (const fields of this.options.indexes ?? []) {
-      const key = filterIndexKey(filter, fields);
+      const key = filterIndexKey(criteria, fields);
       if (!key) continue;
-      const found = this.indexMap(fields).get(key);
-      if (found) return found;
+      // All indexed equality fields are present. If the index has no entry,
+      // no document can satisfy the filter (even if more conditions exist),
+      // so avoid scanning the entire collection for every upsert miss.
+      return {
+        covered: true,
+        document: this.indexMap(fields).get(key) ?? null,
+      };
     }
 
-    return null;
+    return { covered: false, document: null };
   }
 
   private documentsMatching(filter: Record<string, unknown>): PlainDocument[] {
     const documents = this.documents ?? [];
     if (Object.keys(filter).length === 0) return documents;
-    const single = this.lookup(filter);
-    if (single) {
-      return mingoFind([single], filter).all() as PlainDocument[];
+    const criteria = normalizeCriteria(filter) as Record<string, unknown>;
+
+    // Fast path for _id: { $in: [...] } used heavily by reconciliation and
+    // bulk cleanup operations.
+    const idFilter = criteria._id;
+    if (
+      Object.keys(criteria).length === 1 &&
+      idFilter && typeof idFilter === 'object' && !Array.isArray(idFilter) &&
+      Object.keys(idFilter as Record<string, unknown>).length === 1
+    ) {
+      const inIds = (idFilter as Record<string, unknown>).$in;
+      if (Array.isArray(inIds)) {
+        return inIds
+          .map((id) => this.byId.get(String(id)))
+          .filter((document): document is PlainDocument => Boolean(document));
+      }
     }
-    return mingoFind(documents, filter).all() as PlainDocument[];
+
+    const lookup = this.indexedLookup(criteria);
+    if (lookup.covered) {
+      if (!lookup.document) return [];
+      return mingoFind([lookup.document], criteria).all() as PlainDocument[];
+    }
+    return mingoFind(documents, criteria).all() as PlainDocument[];
+  }
+
+  private get upsertSql(): string {
+    return `INSERT INTO ${this.options.table} (id, data) VALUES (?, ?)
+       ON CONFLICT(id) DO UPDATE SET data = excluded.data`;
+  }
+
+  private get deleteSql(): string {
+    return `DELETE FROM ${this.options.table} WHERE id = ?`;
+  }
+
+  private invalidateCache(): void {
+    this.documents = null;
+    this.byId.clear();
+    this.indexes.clear();
+  }
+
+  private writeDocuments(
+    database: SqliteDatabase,
+    documents: PlainDocument[],
+    deletedIds: string[] = [],
+  ): void {
+    if (documents.length === 0 && deletedIds.length === 0) return;
+    database.transaction(() => {
+      for (const document of documents) {
+        database.run(this.upsertSql, [document._id, JSON.stringify(document)]);
+      }
+      for (const id of deletedIds) {
+        database.run(this.deleteSql, [id]);
+      }
+    });
+    database.schedulePersist();
   }
 
   private async persistDocument(document: PlainDocument): Promise<void> {
     const database = await this.db;
-    database.run(
-      `INSERT INTO ${this.options.table} (id, data) VALUES (?, ?)
-       ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
-      [document._id, JSON.stringify(document)],
-    );
-    database.schedulePersist();
+    this.writeDocuments(database, [document]);
   }
 
   private async deleteDocument(id: string): Promise<void> {
     const database = await this.db;
-    database.run(`DELETE FROM ${this.options.table} WHERE id = ?`, [id]);
-    database.schedulePersist();
+    this.writeDocuments(database, [], [id]);
+  }
+
+  private applyUpdateModifier(document: PlainDocument, normalized: Record<string, unknown>): void {
+    this.removeFromCache(document);
+    const update = { ...normalized };
+    delete update.$setOnInsert;
+    const currentSet = update.$set;
+    if (currentSet && typeof currentSet === 'object') {
+      const nextSet = { ...(currentSet as Record<string, unknown>) };
+      delete nextSet._id;
+      update.$set = nextSet;
+    }
+    mingoUpdate(document, update as never);
+    this.prepareForWrite(document);
+    this.addToCache(document);
+  }
+
+  private upsertSource(normalized: Record<string, unknown>): Record<string, unknown> {
+    const set = (normalized.$set && typeof normalized.$set === 'object')
+      ? normalized.$set as Record<string, unknown>
+      : {};
+    const setOnInsert = (normalized.$setOnInsert && typeof normalized.$setOnInsert === 'object')
+      ? normalized.$setOnInsert as Record<string, unknown>
+      : {};
+    return (Object.keys(set).length > 0 || Object.keys(setOnInsert).length > 0)
+      ? { ...setOnInsert, ...set }
+      : normalized;
+  }
+
+  private createUpsertDocument(
+    filter: Record<string, unknown>,
+    normalized: Record<string, unknown>,
+  ): PlainDocument {
+    const created: PlainDocument = { ...filter, ...this.upsertSource(normalized) } as PlainDocument;
+    this.prepareForWrite(created);
+    this.addToCache(created);
+    this.documents?.push(created);
+    return created;
+  }
+
+  private removeDocumentFromCache(document: PlainDocument): void {
+    this.removeFromCache(document);
+    if (this.documents) {
+      this.documents = this.documents.filter((candidate) => candidate._id !== document._id);
+    }
   }
 
   private prepareForWrite(document: PlainDocument): void {
@@ -368,7 +467,30 @@ export class SqliteDocumentCollection {
   }
 
   async insertMany(documents: Record<string, unknown>[]): Promise<unknown[]> {
-    return Promise.all(documents.map((document) => this.insert(document)));
+    const database = await this.db;
+    await this.load();
+    const created: PlainDocument[] = [];
+    for (const document of documents) {
+      const plain = clone(document) as PlainDocument;
+      this.prepareForWrite(plain);
+      this.addToCache(plain);
+      this.documents?.push(plain);
+      created.push(plain);
+    }
+
+    try {
+      for (let i = 0; i < created.length; i += DB_WRITE_BATCH_SIZE) {
+        this.writeDocuments(database, created.slice(i, i + DB_WRITE_BATCH_SIZE));
+        if (i + DB_WRITE_BATCH_SIZE < created.length) {
+          await yieldToEventLoop();
+        }
+      }
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
+    }
+
+    return created.map((document) => this.options.wrap(clone(document)));
   }
 
   async save(document: Record<string, unknown>): Promise<void> {
@@ -386,7 +508,12 @@ export class SqliteDocumentCollection {
       this.documents?.push(plain);
     }
 
-    await this.persistDocument(existing ?? plain);
+    try {
+      await this.persistDocument(existing ?? plain);
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
+    }
   }
 
   async updateOne(
@@ -400,17 +527,13 @@ export class SqliteDocumentCollection {
     const matched = this.documentsMatching(filter);
     if (matched.length > 0) {
       const document = matched[0];
-      const update = { ...normalized };
-      delete update.$setOnInsert;
-      const currentSet = update.$set;
-      if (currentSet && typeof currentSet === 'object') {
-        const nextSet = { ...(currentSet as Record<string, unknown>) };
-        delete nextSet._id;
-        update.$set = nextSet;
+      this.applyUpdateModifier(document, normalized);
+      try {
+        await this.persistDocument(document);
+      } catch (error) {
+        this.invalidateCache();
+        throw error;
       }
-      mingoUpdate(document, update as never);
-      this.prepareForWrite(document);
-      await this.persistDocument(document);
       return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0, document: this.options.wrap(clone(document)) };
     }
 
@@ -418,20 +541,13 @@ export class SqliteDocumentCollection {
       return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0, document: null };
     }
 
-    const set = (normalized.$set && typeof normalized.$set === 'object')
-      ? normalized.$set as Record<string, unknown>
-      : {};
-    const setOnInsert = (normalized.$setOnInsert && typeof normalized.$setOnInsert === 'object')
-      ? normalized.$setOnInsert as Record<string, unknown>
-      : {};
-    const source = (Object.keys(set).length > 0 || Object.keys(setOnInsert).length > 0)
-      ? { ...setOnInsert, ...set }
-      : normalized;
-    const created: PlainDocument = { ...filter, ...source } as PlainDocument;
-    this.prepareForWrite(created);
-    this.addToCache(created);
-    this.documents?.push(created);
-    await this.persistDocument(created);
+    const created = this.createUpsertDocument(filter, normalized);
+    try {
+      await this.persistDocument(created);
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
+    }
     return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1, document: this.options.wrap(clone(created)) };
   }
 
@@ -439,20 +555,25 @@ export class SqliteDocumentCollection {
     filter: Record<string, unknown>,
     modifier: Record<string, unknown>,
   ): Promise<{ matchedCount: number; modifiedCount: number }> {
+    const database = await this.db;
     await this.load();
     filter = normalizeCriteria(filter) as Record<string, unknown>;
     const matched = this.documentsMatching(filter);
     const normalized = normalizeModifier(normalizeCriteria(modifier) as Record<string, unknown>);
-    const currentSet = normalized.$set;
-    if (currentSet && typeof currentSet === 'object') {
-      const nextSet = { ...(currentSet as Record<string, unknown>) };
-      delete nextSet._id;
-      normalized.$set = nextSet;
-    }
     for (const document of matched) {
-      mingoUpdate(document, normalized as never);
-      this.prepareForWrite(document);
-      await this.persistDocument(document);
+      this.applyUpdateModifier(document, normalized);
+    }
+
+    try {
+      for (let i = 0; i < matched.length; i += DB_WRITE_BATCH_SIZE) {
+        this.writeDocuments(database, matched.slice(i, i + DB_WRITE_BATCH_SIZE));
+        if (i + DB_WRITE_BATCH_SIZE < matched.length) {
+          await yieldToEventLoop();
+        }
+      }
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
     }
     return { matchedCount: matched.length, modifiedCount: matched.length };
   }
@@ -472,23 +593,40 @@ export class SqliteDocumentCollection {
     const matched = this.documentsMatching(filter);
     if (matched.length === 0) return { deletedCount: 0 };
     const document = matched[0];
-    this.removeFromCache(document);
-    this.documents = (this.documents ?? []).filter((candidate) => candidate._id !== document._id);
-    await this.deleteDocument(document._id);
+    this.removeDocumentFromCache(document);
+    try {
+      await this.deleteDocument(document._id);
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
+    }
     return { deletedCount: 1 };
   }
 
   async deleteMany(filter: Record<string, unknown> = {}): Promise<{ deletedCount: number }> {
+    const database = await this.db;
     await this.load();
     filter = normalizeCriteria(filter) as Record<string, unknown>;
     const matched = this.documentsMatching(filter);
+    if (matched.length === 0) return { deletedCount: 0 };
+
+    const deleted = new Set(matched.map((document) => document._id));
     for (const document of matched) {
       this.removeFromCache(document);
-      await this.deleteDocument(document._id);
     }
-    if (matched.length > 0) {
-      const deleted = new Set(matched.map((document) => document._id));
-      this.documents = (this.documents ?? []).filter((document) => !deleted.has(document._id));
+    this.documents = (this.documents ?? []).filter((document) => !deleted.has(document._id));
+
+    try {
+      for (let i = 0; i < matched.length; i += DB_WRITE_BATCH_SIZE) {
+        const ids = matched.slice(i, i + DB_WRITE_BATCH_SIZE).map((document) => document._id);
+        this.writeDocuments(database, [], ids);
+        if (i + DB_WRITE_BATCH_SIZE < matched.length) {
+          await yieldToEventLoop();
+        }
+      }
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
     }
     return { deletedCount: matched.length };
   }
@@ -503,26 +641,62 @@ export class SqliteDocumentCollection {
       deleteOne?: { filter: Record<string, unknown> };
     }>,
   ): Promise<{ matchedCount: number; modifiedCount: number; upsertedCount: number; deletedCount: number }> {
+    const database = await this.db;
+    await this.load();
+
     let matchedCount = 0;
     let modifiedCount = 0;
     let upsertedCount = 0;
     let deletedCount = 0;
 
-    for (const operation of operations) {
-      if (operation.deleteOne) {
-        const result = await this.deleteOne(operation.deleteOne.filter);
-        deletedCount += result.deletedCount;
-        continue;
+    try {
+      for (let i = 0; i < operations.length; i += DB_WRITE_BATCH_SIZE) {
+        const chunk = operations.slice(i, i + DB_WRITE_BATCH_SIZE);
+        const documentsToPersist = new Map<string, PlainDocument>();
+        const idsToDelete: string[] = [];
+
+        for (const operation of chunk) {
+          if (operation.deleteOne) {
+            const filter = normalizeCriteria(operation.deleteOne.filter) as Record<string, unknown>;
+            const matched = this.documentsMatching(filter);
+            if (matched.length > 0) {
+              const document = matched[0];
+              this.removeDocumentFromCache(document);
+              idsToDelete.push(document._id);
+              documentsToPersist.delete(document._id);
+              deletedCount++;
+            }
+            continue;
+          }
+          if (!operation.updateOne) continue;
+
+          const filter = normalizeCriteria(operation.updateOne.filter) as Record<string, unknown>;
+          const normalized = normalizeModifier(
+            normalizeCriteria(operation.updateOne.update) as Record<string, unknown>,
+          );
+          const matched = this.documentsMatching(filter);
+
+          if (matched.length > 0) {
+            const document = matched[0];
+            this.applyUpdateModifier(document, normalized);
+            documentsToPersist.set(document._id, document);
+            matchedCount++;
+            modifiedCount++;
+          } else if (operation.updateOne.upsert) {
+            const created = this.createUpsertDocument(filter, normalized);
+            documentsToPersist.set(created._id, created);
+            upsertedCount++;
+          }
+        }
+
+        this.writeDocuments(database, Array.from(documentsToPersist.values()), idsToDelete);
+        if (i + DB_WRITE_BATCH_SIZE < operations.length) {
+          await yieldToEventLoop();
+        }
       }
-      if (!operation.updateOne) continue;
-      const result = await this.updateOne(
-        operation.updateOne.filter,
-        operation.updateOne.update,
-        { upsert: operation.updateOne.upsert },
-      );
-      matchedCount += result.matchedCount;
-      modifiedCount += result.modifiedCount;
-      upsertedCount += result.upsertedCount;
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
     }
 
     return { matchedCount, modifiedCount, upsertedCount, deletedCount };

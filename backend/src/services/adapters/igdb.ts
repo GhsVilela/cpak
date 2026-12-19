@@ -131,7 +131,7 @@ export class IGDBAdapter {
     gameId: string,
   ): Promise<string | null> {
     try {
-      const cached = imageStorage.checkLocalFile(platform, gameId, 'game', 'grid');
+      const cached = await imageStorage.checkLocalFileAsync(platform, gameId, 'game', 'grid');
       if (cached) return cached;
 
       const game = await this.searchGame(gameName);
@@ -164,7 +164,7 @@ export class IGDBAdapter {
     gameId: string,
   ): Promise<string | null> {
     try {
-      const cached = imageStorage.checkLocalFile(platform, gameId, 'game', 'hero');
+      const cached = await imageStorage.checkLocalFileAsync(platform, gameId, 'game', 'hero');
       if (cached) return cached;
 
       const game = await this.searchGame(gameName);

@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSelector, { type SelectedProfileSummary } from '../../components/ProfileSelector';
 import GameGrid from '../../components/GameGrid';
 import GameToolbar from '../../components/GameToolbar';
@@ -142,6 +143,7 @@ function SteamPageContent() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const lastSyncNotified = useRef<string | null>(null);
+  const syncRequestInFlight = useRef(false);
   
   // Backup/Restore status (to block sync during backup/restore)
   const [backupRestoreStatus, setBackupRestoreStatus] = useState<BackupRestoreStatus | null>(null);
@@ -368,7 +370,7 @@ function SteamPageContent() {
     if (!selectedProfileId) return null;
     
     try {
-      const response = await fetch(`/api/sync/status?profileId=${selectedProfileId}`);
+      const response = await fetchWithTimeout(`/api/sync/status?profileId=${selectedProfileId}`, {}, 8000);
       if (response.ok) {
         const data = await response.json();
         setSyncStatus(data);
@@ -394,27 +396,35 @@ function SteamPageContent() {
     }
 
     const interval = setInterval(async () => {
-      const status = await loadSyncStatus();
-      
-      // Stop polling when sync completes or fails
-      if (!status?.current) {
-        clearInterval(interval);
-        setSyncPollInterval(null);
-        
-        // Only show toast if this is a new completed sync
-        if (status?.lastCompleted?.completedAt) {
-          const completedAt = status.lastCompleted.completedAt;
-          if (completedAt !== lastSyncNotified.current) {
-            if (status.lastCompleted.status === 'success') {
-              showToast('Sync completed successfully!', 'success');
-            } else {
-              showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+      // Never overlap requests when the backend is briefly busy.
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        const status = await loadSyncStatus();
+
+        // A null status means the request failed/was aborted; keep polling
+        // instead of treating a transient failure as a finished sync.
+        if (status && !status.current) {
+          clearInterval(interval);
+          setSyncPollInterval(null);
+
+          // Only show toast if this is a new completed sync
+          if (status.lastCompleted?.completedAt) {
+            const completedAt = status.lastCompleted.completedAt;
+            if (completedAt !== lastSyncNotified.current) {
+              if (status.lastCompleted.status === 'success') {
+                showToast('Sync completed successfully!', 'success');
+              } else {
+                showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+              }
+              lastSyncNotified.current = completedAt;
+              // Reload games after sync completes
+              setReloadTrigger((prev) => prev + 1);
             }
-            lastSyncNotified.current = completedAt;
-            // Reload games after sync completes
-            setReloadTrigger((prev) => prev + 1);
           }
         }
+      } finally {
+        syncRequestInFlight.current = false;
       }
     }, 1000); // Poll every 1 second
     

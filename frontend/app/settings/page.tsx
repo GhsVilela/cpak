@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSyncControls from '../../components/ProfileSyncControls';
 import SchedulerSettings from '../../components/SchedulerSettings';
 import Toast from '../../components/Toast';
@@ -114,6 +115,7 @@ export default function SettingsPage() {
   // Sync status tracking (check if any sync is in progress)
   const [anySyncInProgress, setAnySyncInProgress] = useState(false);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
+  const syncRequestInFlight = useRef(false);
   const [profileSyncStatus, setProfileSyncStatus] = useState<Record<string, boolean>>({});
   
   // Track last notified job IDs to prevent duplicate toasts (using refs for immediate updates)
@@ -340,7 +342,7 @@ export default function SettingsPage() {
       
       // Check sync status for each profile
       for (const profile of profiles) {
-        const response = await fetch(`/api/sync/status?profileId=${profile._id}`);
+        const response = await fetchWithTimeout(`/api/sync/status?profileId=${profile._id}`, {}, 8000);
         if (response.ok) {
           const data = await response.json();
           const isProfileSyncing = !!data.current;
@@ -376,7 +378,13 @@ export default function SettingsPage() {
     }
     
     const interval = setInterval(async () => {
-      await checkAnySyncInProgress();
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        await checkAnySyncInProgress();
+      } finally {
+        syncRequestInFlight.current = false;
+      }
     }, 2000); // Poll every 2 seconds
     
     setSyncPollInterval(interval);

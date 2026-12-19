@@ -540,7 +540,11 @@ function SetupPageContent() {
 
             {error && <div role="alert" className="notice notice-danger">{error}</div>}
 
-            <button onClick={handleSteamSetup} disabled={loading} className="btn btn-primary btn-lg w-full">
+            <button
+              onClick={handleSteamSetup}
+              disabled={loading || !steamId.trim() || !steamApiKey.trim()}
+              className="btn btn-primary btn-lg w-full"
+            >
               {loading ? 'Setting up...' : 'Setup Steam Profile'}
             </button>
           </div>

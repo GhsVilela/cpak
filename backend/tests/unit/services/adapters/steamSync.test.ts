@@ -263,9 +263,8 @@ describe('SteamAdapter.syncGamesAndAchievements', () => {
     const syncOp = { _id: 'op123', totalGames: 0, gamesCompleted: 0, save: vi.fn() };
     await adapter.syncGamesAndAchievements('steamid123', syncOp);
 
-    expect(syncOp.save).toHaveBeenCalled();
-    expect(syncOp.totalGames).toBeGreaterThanOrEqual(1);
     expect(findByIdMock).toHaveBeenCalledWith('op123');
+    expect(findByIdAndUpdateMock).toHaveBeenCalledWith('op123', { $set: { totalGames: expect.any(Number) } });
     expect(findByIdAndUpdateMock).toHaveBeenCalledWith('op123', { gamesProcessed: 1 });
   });
 

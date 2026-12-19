@@ -206,6 +206,34 @@ describe('SQLite Game and Achievement models', () => {
     expect(await Achievement.countDocuments({ profileId: 'profile-1' })).toBe(1);
   });
 
+  it('yields to the event loop while processing a large bulkWrite', async () => {
+    const operations = Array.from({ length: 250 }, (_, index) => ({
+      updateOne: {
+        filter: { platform: 'steam', profileId: 'profile-bulk', gameId: `bulk-${index}` },
+        update: {
+          $set: {
+            title: `Bulk Game ${index}`,
+            achievementsTotal: 1,
+            achievementsUnlocked: 0,
+            completionPercent: 0,
+          },
+        },
+        upsert: true,
+      },
+    }));
+
+    let eventLoopTurned = false;
+    setImmediate(() => {
+      eventLoopTurned = true;
+    });
+
+    await Game.bulkWrite(operations);
+
+    expect(eventLoopTurned).toBe(true);
+    const count = await Game.countDocuments({ profileId: 'profile-bulk' });
+    expect(count).toBe(250);
+  });
+
   it('aggregates achievement completion groups', async () => {
     await Achievement.updateMany(
       { profileId: 'profile-1', achievementId: 'ach-1' },
