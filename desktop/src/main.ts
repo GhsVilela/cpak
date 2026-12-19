@@ -31,18 +31,31 @@ function logStartup(runtime: RuntimePaths, message: string): void {
   }
 }
 
-function splashHtml(): string {
+function splashHtml(iconDataUrl: string): string {
+  const iconMarkup = iconDataUrl
+    ? `<img class="app-icon" src="${iconDataUrl}" alt="" draggable="false" />`
+    : '';
+
   return `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
     <title>CPAK</title>
     <style>
-      html, body { height: 100%; margin: 0; background: #080a0f; color: #f3f5fa;
-        font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+      html, body { height: 100%; margin: 0; color: #f3f5fa;
+        background: radial-gradient(680px 320px at 50% -70px, #1e2431 0%, #080a0f 72%) no-repeat, #080a0f;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased; }
       .wrap { height: 100%; display: flex; flex-direction: column; align-items: center;
         justify-content: center; gap: 16px; padding: 32px; text-align: center; }
-      .logo { font-size: 34px; font-weight: 750; letter-spacing: 0.06em; color: #e0e8f5; }
+      .brand { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+      .brand-row { display: flex; align-items: center; gap: 12px; }
+      .app-icon { display: block; width: 76px; height: 76px; border-radius: 19px;
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.45); user-select: none; }
+      .wordmark { font-size: 2rem; font-weight: 750; line-height: 1; letter-spacing: 0.02em;
+        color: #e0e8f5; }
+      .tagline { margin: 0; font-size: 10px; font-weight: 600; line-height: 1.2;
+        letter-spacing: 0.12em; text-transform: uppercase; color: #6f788c; }
       .spinner { width: 34px; height: 34px; border-radius: 50%;
         border: 3px solid #232936; border-top-color: #b7c4da; animation: spin 0.8s linear infinite; }
       .status { color: #f3f5fa; font-size: 15px; font-weight: 600; }
@@ -52,7 +65,10 @@ function splashHtml(): string {
   </head>
   <body>
     <div class="wrap">
-      <div class="logo">CPAK</div>
+      <div class="brand">
+        <div class="brand-row">${iconMarkup}<span class="wordmark">CPAK</span></div>
+        <p class="tagline">Cross Platform Achievement Keeper</p>
+      </div>
       <div class="spinner"></div>
       <div id="splash-status" class="status">Starting CPAK...</div>
       <div id="splash-hint" class="hint">Preparing the application files</div>
@@ -141,7 +157,14 @@ function createWindow(runtime: RuntimePaths): void {
     void shell.openExternal(url);
   });
 
-  void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml())}`);
+  let iconDataUrl = '';
+  try {
+    iconDataUrl = `data:image/png;base64,${fs.readFileSync(iconPath).toString('base64')}`;
+  } catch {
+    // The splash still renders without the embedded app icon.
+  }
+
+  void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml(iconDataUrl))}`);
   mainWindow.webContents.once('did-finish-load', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       setSplashStatus(splashStatus.message, splashStatus.hint);

@@ -3,106 +3,327 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#080a0f" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
     <title>CPAK</title>
     <style>
       :root {
         color-scheme: dark;
-        --bg: #0f172a;
-        --panel: #111c33;
-        --border: #1e293b;
-        --text: #e5e7eb;
-        --muted: #94a3b8;
-        --accent: #38bdf8;
+        --bg: #080a0f;
+        --surface: #11141c;
+        --surface-raised: #171b25;
+        --surface-overlay: #1e2431;
+        --surface-muted: #0d1017;
+        --text: #f3f5fa;
+        --text-muted: #9ba4b7;
+        --text-subtle: #6f788c;
+        --silver: #e0e8f5;
+        --border: #232936;
+        --border-strong: #323b4d;
+        --accent: #b7c4da;
+        --accent-rgb: 183 196 218;
         --danger: #f87171;
         --success: #4ade80;
       }
-      * { box-sizing: border-box; }
-      html, body { height: 100%; }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        min-height: 100%;
+      }
+
       body {
         margin: 0;
-        background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%);
-        color: var(--text);
-        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-        display: flex;
         min-height: 100dvh;
-        padding: 24px;
+        display: flex;
         align-items: center;
         justify-content: center;
+        padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+        background: radial-gradient(680px 320px at 50% -70px, var(--surface-overlay) 0%, var(--bg) 72%) no-repeat,
+          var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
       }
-      main { width: 100%; max-width: 440px; }
-      .logo {
-        font-family: "Courier New", monospace;
-        font-weight: 900;
-        font-size: 36px;
-        letter-spacing: 0.08em;
+
+      main {
+        width: 100%;
+        max-width: 440px;
+      }
+
+      .brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 24px;
         text-align: center;
-        margin-bottom: 6px;
       }
-      .logo span:nth-child(1), .logo span:nth-child(5) { color: #64748b; }
-      .logo span:nth-child(2) { color: #66c0f4; }
-      .logo span:nth-child(3) { color: #7fba00; }
-      .logo span:nth-child(4) { color: #0070cc; }
-      .tagline { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 28px; }
-      .card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 18px;
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .app-icon {
+        display: block;
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+        user-select: none;
+      }
+
+      .wordmark {
+        font-size: 1.65rem;
+        font-weight: 750;
+        line-height: 1;
+        letter-spacing: 0.02em;
+        color: var(--silver);
+      }
+
+      .tagline {
+        margin: 0;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--text-subtle);
+      }
+
+      .panel {
         padding: 22px;
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+        border: 1px solid rgba(255, 255, 255, 0.055);
+        border-radius: 16px;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.022), transparent 42%),
+          var(--surface);
+        box-shadow:
+          0 1px 0 0 rgba(255, 255, 255, 0.03) inset,
+          0 24px 60px rgba(0, 0, 0, 0.35);
       }
-      label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+
+      .eyebrow {
+        margin: 0 0 4px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 1.35rem;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.025em;
+        color: var(--text);
+      }
+
+      .card-copy {
+        margin: 8px 0 20px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--text-muted);
+      }
+
+      label {
+        display: block;
+        margin-bottom: 0.45rem;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
       input {
         width: 100%;
-        padding: 14px 16px;
-        border-radius: 12px;
+        min-height: 46px;
+        padding: 12px 14px;
         border: 1px solid var(--border);
-        background: #0b1222;
+        border-radius: 12px;
+        background: var(--surface-muted);
         color: var(--text);
+        font: inherit;
         font-size: 16px;
+        line-height: 1.35;
         outline: none;
+        transition:
+          border-color 160ms ease,
+          box-shadow 160ms ease,
+          background-color 160ms ease;
       }
-      input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18); }
-      button {
+
+      input::placeholder {
+        color: var(--text-subtle);
+      }
+
+      input:hover {
+        border-color: var(--border-strong);
+      }
+
+      input:focus {
+        border-color: rgb(var(--accent-rgb) / 0.75);
+        background: #0b0e15;
+        box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.16);
+      }
+
+      .btn {
         width: 100%;
+        min-height: 46px;
         margin-top: 14px;
-        padding: 14px 16px;
-        border: 0;
+        padding: 0.7rem 1rem;
+        border: 1px solid transparent;
         border-radius: 12px;
-        background: var(--accent);
-        color: #082f49;
-        font-weight: 700;
-        font-size: 16px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 650;
+        line-height: 1.1;
         cursor: pointer;
+        transition:
+          filter 160ms ease,
+          background-color 160ms ease,
+          border-color 160ms ease,
+          color 160ms ease,
+          transform 160ms ease;
+        -webkit-tap-highlight-color: transparent;
       }
-      button:disabled { opacity: 0.6; cursor: wait; }
-      button.secondary {
-        background: transparent;
-        border: 1px solid var(--border);
-        color: var(--muted);
-        font-weight: 500;
+
+      .btn:active:not(:disabled) {
+        transform: translateY(1px);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        filter: saturate(0.4);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #071018;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        filter: brightness(1.08);
+      }
+
+      .btn-secondary {
         margin-top: 10px;
+        background: rgba(255, 255, 255, 0.05);
+        border-color: rgba(255, 255, 255, 0.09);
+        color: var(--text);
       }
-      .status { margin-top: 14px; font-size: 13px; line-height: 1.5; min-height: 20px; }
-      .status.error { color: var(--danger); }
-      .status.ok { color: var(--success); }
+
+      .btn-secondary:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.09);
+        border-color: rgba(255, 255, 255, 0.15);
+      }
+
+      .status {
+        min-height: 20px;
+        margin-top: 14px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-muted);
+      }
+
+      .status.error {
+        color: var(--danger);
+      }
+
+      .status.ok {
+        color: var(--success);
+      }
+
       .help {
         margin-top: 20px;
         padding-top: 16px;
-        border-top: 1px solid var(--border);
-        color: var(--muted);
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        color: var(--text-muted);
         font-size: 12px;
-        line-height: 1.6;
+        line-height: 1.65;
       }
-      .help code { color: #cbd5e1; }
+
+      .help code {
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--silver);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+      }
+
+      .launching {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        margin-top: 12px;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .spinner {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        border: 3px solid var(--border);
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+      }
+
+      body.auto-connecting .panel {
+        display: none;
+      }
+
+      body.auto-connecting .launching {
+        display: flex;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
     </style>
   </head>
   <body>
     <main>
-      <div class="logo" aria-label="cpak"><span>[</span><span>c</span><span>p</span><span>ak</span><span>]</span></div>
-      <div class="tagline">Connect to your self-hosted CPAK server</div>
+      <div class="brand">
+        <div class="brand-row">
+          <img
+            class="app-icon"
+            src="icon.svg"
+            alt=""
+            width="64"
+            height="64"
+            draggable="false"
+          />
+          <span class="wordmark">CPAK</span>
+        </div>
+        <p class="tagline">Cross Platform Achievement Keeper</p>
+      </div>
 
-      <div class="card">
+      <div class="launching" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Opening CPAK server…</span>
+      </div>
+
+      <section class="panel">
+        <p class="eyebrow">Server</p>
+        <h1 class="card-title">Connect to your server</h1>
+        <p class="card-copy">
+          Enter the address of the CPAK instance running on your PC, NAS, or Docker host.
+        </p>
+
         <form id="server-form">
           <label for="server-url">Server URL</label>
           <input
@@ -116,19 +337,19 @@
             placeholder="http://192.168.1.10:8000"
             required
           />
-          <button id="connect" type="submit">Connect</button>
-          <button id="clear" class="secondary" type="button">Forget saved server</button>
+          <button id="connect" class="btn btn-primary" type="submit">Connect</button>
+          <button id="clear" class="btn btn-secondary" type="button">Forget saved server</button>
           <div id="status" class="status" role="status"></div>
         </form>
 
         <div class="help">
           Use <code>http://</code> for a server on your local network.
-          HTTPS with a publicly trusted certificate is also supported.
-          Self-signed HTTPS certificates are usually rejected by the Android WebView.
+          HTTPS works with a publicly trusted certificate or CPAK&apos;s built-in self-signed certificate.
+          Other self-signed HTTPS certificates may be rejected by the Android WebView.
           <br /><br />
-          Press the Android back button to return to this screen and change the server.
+          Press the Android back button while using CPAK to return here or close the app.
         </div>
-      </div>
+      </section>
     </main>
 
     <script>
@@ -159,8 +380,23 @@
         return parsed.toString().replace(/\/+$/, "");
       }
 
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
+      const savedRaw = localStorage.getItem(STORAGE_KEY);
+      let saved = null;
+      if (savedRaw) {
+        try {
+          saved = normalizeUrl(savedRaw);
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      }
+
+      const switchingServer = new URLSearchParams(window.location.search).has("switch");
+      if (saved && !switchingServer) {
+        // Reuse the saved server on launch; the Android back dialog can still
+        // return to this connection screen with ?switch=1 when needed.
+        document.body.classList.add("auto-connecting");
+        window.location.replace(saved + "/");
+      } else if (saved) {
         input.value = saved;
         setStatus("Saved server: " + saved, "ok");
       }
@@ -195,11 +431,13 @@
 
           localStorage.setItem(STORAGE_KEY, base);
           setStatus("Connected. Opening CPAK…", "ok");
-          window.location.assign(base + "/");
+          window.location.replace(base + "/");
         } catch (error) {
           const message = error && error.name === "AbortError"
             ? "Connection timed out. Check the IP, port and firewall."
-            : (error && error.message) || "Could not reach the server.";
+            : error && error.message === "Failed to fetch"
+              ? "Could not reach the server. Check the URL, network connection, and HTTPS certificate."
+              : (error && error.message) || "Could not reach the server.";
           setStatus(message, "error");
         } finally {
           connect.disabled = false;

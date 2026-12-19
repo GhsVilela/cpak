@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appId: 'com.ghsvilela.cpak',
   appName: 'CPAK',
   webDir: 'www',
+  backgroundColor: '#080a0f',
   server: {
     androidScheme: 'http',
     cleartext: true,

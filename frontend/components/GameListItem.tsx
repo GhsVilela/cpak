@@ -108,6 +108,7 @@ export default function GameListItem({ game, onEdit, onHide, onActions }: GameLi
             alt={displayTitle}
             className="h-full w-full object-cover"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div

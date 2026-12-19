@@ -117,6 +117,7 @@ export default function GameHeroCard({ game, onEdit, onHide, onActions }: GameHe
           alt={displayTitle}
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
           loading="lazy"
+          decoding="async"
         />
       ) : (
         <div

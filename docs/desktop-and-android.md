@@ -128,7 +128,7 @@ The Android app is a Capacitor WebView client. It does **not** run MongoDB, Fast
 
 - The phone must be able to reach the server over the network.
 - For LAN use, plain `http://` is supported.
-- HTTPS works only with a publicly trusted certificate. Android WebView rejects self-signed HTTPS certificates.
+- HTTPS works with a publicly trusted certificate or CPAK's built-in self-signed certificate (`HTTPS_MODE=self-signed`, CN `CPAK Self-Signed`). Other self-signed/custom certificates are rejected by Android WebView.
 - The server must allow the Android origin in CORS. The default Docker deployment (`ALLOWED_ORIGINS=*`) already does this.
 
 ### Build an APK
@@ -190,7 +190,7 @@ Install on a device:
 
 ### Changing the server on Android
 
-The first screen asks for the server URL. The URL is saved locally. Press the Android back button to return to the setup screen and change it.
+The server URL is saved locally after a successful connection. On later launches the app opens the saved CPAK server directly. While using CPAK, press the Android back button to choose **Connection screen** (edit or forget the saved server), **Close app**, or **Cancel**.
 
 ## CI workflows
 

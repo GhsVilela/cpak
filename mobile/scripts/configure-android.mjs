@@ -55,6 +55,34 @@ if (fs.existsSync(iconResDir)) {
   console.log('Android launcher icons applied.');
 }
 
+const mainActivityTemplate = path.join(projectDir, 'resources', 'android-app', 'MainActivity.java');
+const capacitorConfigPath = path.join(projectDir, 'capacitor.config.ts');
+if (fs.existsSync(mainActivityTemplate)) {
+  const capacitorConfig = fs.readFileSync(capacitorConfigPath, 'utf8');
+  const appIdMatch = /appId:\s*['"]([^'"]+)['"]/.exec(capacitorConfig);
+  if (!appIdMatch) {
+    console.error(`Could not determine appId from ${capacitorConfigPath}.`);
+    process.exit(1);
+  }
+  const appId = appIdMatch[1];
+  const javaPackageDir = path.join(
+    projectDir,
+    'android',
+    'app',
+    'src',
+    'main',
+    'java',
+    ...appId.split('.'),
+  );
+  fs.mkdirSync(javaPackageDir, { recursive: true });
+  const mainActivity = fs.readFileSync(mainActivityTemplate, 'utf8').replace(
+    /^package .*;$/m,
+    `package ${appId};`,
+  );
+  fs.writeFileSync(path.join(javaPackageDir, 'MainActivity.java'), mainActivity);
+  console.log('Android MainActivity SSL policy applied.');
+}
+
 const rawVersion = (process.env.CPAK_ANDROID_VERSION || '').replace(/^v/, '');
 const versionMatch = /^(\d+)\.(\d+)\.(\d+)/.exec(rawVersion);
 if (versionMatch) {
