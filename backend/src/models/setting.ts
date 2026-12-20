@@ -1,13 +1,8 @@
 import { Schema, model, Model, Document } from 'mongoose';
 import { encrypt, decrypt } from '../utils/crypto.js';
+import { SettingCategory } from './settingCategory.js';
 
-// Setting categories for organization
-export enum SettingCategory {
-  IMAGE_PROVIDER = 'image_provider',
-  SCHEDULER = 'scheduler',
-  SYNC = 'sync',
-  AUTH = 'auth'
-}
+export { SettingCategory };
 
 // Setting interface
 export interface ISetting extends Document {

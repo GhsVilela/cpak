@@ -722,6 +722,10 @@ describe('Backup Route Handlers', () => {
       const reply = createMockReply();
       await startRestore(req, reply);
       expect(reply.body.jobId).toBe('rj-new');
+      expect(req.file).toHaveBeenCalledWith({
+        limits: { fileSize: expect.any(Number) },
+      });
+      expect(req.file.mock.calls[0][0].limits.fileSize).toBeGreaterThanOrEqual(4 * 1024 * 1024 * 1024);
     });
 
     it('accepts file with .zip extension regardless of mime type', async () => {
@@ -742,6 +746,58 @@ describe('Backup Route Handlers', () => {
       const reply = createMockReply();
       await startRestore(req, reply);
       expect(reply.body.jobId).toBe('rj-new');
+    });
+
+    it('returns 413 and fails the job when a backup upload exceeds the route limit', async () => {
+      const restoreJob = createMockRestoreJob();
+      restoreJobCreateMock.mockResolvedValue(restoreJob);
+      backupMetadataCreateMock.mockResolvedValue({});
+      backupMetadataFindOneAndUpdateMock.mockResolvedValue({});
+      existsSyncMock.mockReturnValue(true);
+      pipelineMock.mockRejectedValueOnce(Object.assign(new Error('request file too large'), {
+        code: 'FST_REQ_FILE_TOO_LARGE',
+      }));
+
+      const req = {
+        file: vi.fn().mockResolvedValue({
+          filename: 'backup.zip',
+          mimetype: 'application/zip',
+          file: 'fake-stream',
+        }),
+      } as any;
+      const reply = createMockReply();
+      await startRestore(req, reply);
+
+      expect(reply.statusCode).toBe(413);
+      expect(reply.body.error).toContain('too large');
+      expect(restoreJob.status).toBe('failed');
+      expect(backupMetadataFindOneAndUpdateMock).toHaveBeenCalledWith(
+        { jobId: 'rj-new' },
+        expect.objectContaining({ status: 'failed' }),
+      );
+    });
+
+    it('returns 413 and fails the job when the multipart stream was truncated', async () => {
+      const restoreJob = createMockRestoreJob();
+      restoreJobCreateMock.mockResolvedValue(restoreJob);
+      backupMetadataCreateMock.mockResolvedValue({});
+      backupMetadataFindOneAndUpdateMock.mockResolvedValue({});
+      existsSyncMock.mockReturnValue(true);
+      pipelineMock.mockResolvedValueOnce(undefined);
+
+      const req = {
+        file: vi.fn().mockResolvedValue({
+          filename: 'backup.zip',
+          mimetype: 'application/zip',
+          file: { truncated: true },
+        }),
+      } as any;
+      const reply = createMockReply();
+      await startRestore(req, reply);
+
+      expect(reply.statusCode).toBe(413);
+      expect(reply.body.error).toContain('too large');
+      expect(restoreJob.status).toBe('failed');
     });
 
     it('returns 500 on unexpected error', async () => {

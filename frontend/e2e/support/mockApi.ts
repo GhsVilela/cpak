@@ -255,6 +255,60 @@ export class MockApi {
     });
   }
 
+  private handleGamesSummary(query: Record<string, string>, route: Route) {
+    const platform = query.platform as Platform | undefined;
+    let games = [...this.state.games];
+    if (platform) games = games.filter((g) => g.platform === platform);
+    if (query.profileId) games = games.filter((g) => g.profileId === query.profileId);
+    if (query.device === 'PlayAnywhere') {
+      games = games.filter((g) => {
+        const devices = g.devices ?? [];
+        return devices.includes('PC') && devices.some((d) => d.startsWith('Xbox'));
+      });
+    } else if (query.device === 'ConsoleOnly') {
+      games = games.filter((g) => {
+        const devices = g.devices ?? [];
+        return !devices.includes('PC') && devices.some((d) => d.startsWith('Xbox'));
+      });
+    } else if (query.device) {
+      games = games.filter((g) => (g.devices ?? []).includes(query.device));
+    }
+
+    const totalAchievementsUnlocked = games.reduce((sum, g) => sum + g.achievementsUnlocked, 0);
+    const completedGames = games.filter((g) => g.completionPercent === 100).length;
+    const eligible = games.filter((g) => g.achievementsUnlocked > 0 && g.achievementsTotal > 0);
+    const averageCompletionPercent = eligible.length === 0
+      ? undefined
+      : Math.round(
+          (eligible.reduce((sum, g) => sum + (g.achievementsUnlocked / g.achievementsTotal) * 100, 0)
+            / eligible.length) * 100,
+        ) / 100;
+    const totalCurrentGamerscore = games.reduce((sum, g) => sum + (g.currentGamerscore ?? 0), 0);
+    const totalMaxGamerscore = games.reduce((sum, g) => sum + (g.maxGamerscore ?? 0), 0);
+    const mythicAchievementsUnlocked = games.filter((g) => g.isMythic).length;
+
+    return this.sendJson(route, {
+      platform,
+      profileId: query.profileId,
+      totalGames: games.length,
+      totalAchievementsUnlocked,
+      completedGamesTotal: completedGames,
+      completedGroupsTotal: completedGames,
+      completedTotal: completedGames,
+      ...(averageCompletionPercent !== undefined && { averageCompletionPercent }),
+      rareAchievementsTotal: games.reduce((sum, g) => sum + (g.rareAchievements ?? 0), 0),
+      totalCurrentGamerscore,
+      totalMaxGamerscore,
+      mythicAchievementsUnlocked,
+      trophySummary: {
+        totalBronze: games.reduce((sum, g) => sum + (g.trophyBronze ?? 0), 0),
+        totalSilver: games.reduce((sum, g) => sum + (g.trophySilver ?? 0), 0),
+        totalGold: games.reduce((sum, g) => sum + (g.trophyGold ?? 0), 0),
+        totalPlatinum: games.reduce((sum, g) => sum + (g.trophyPlatinum ?? 0), 0),
+      },
+    });
+  }
+
   private async handle(route: Route) {
     const request = route.request();
     const url = new URL(request.url());
@@ -365,6 +419,11 @@ export class MockApi {
     }
 
     // ---------- Games ----------
+    if (path === '/api/games/summary' && method === 'GET') {
+      await this.handleGamesSummary(query, route);
+      return;
+    }
+
     if (path === '/api/games' && method === 'GET') {
       await this.handleGamesList(query, route);
       return;

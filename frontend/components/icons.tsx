@@ -261,10 +261,25 @@ export function DownloadIcon(props: IconProps) {
 
 export function LockIcon(props: IconProps) {
   return (
-    <StrokeIcon {...props}>
+    <StrokeIcon data-icon="locked" {...props}>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />
       <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
     </StrokeIcon>
+  );
+}
+
+export function UnlockedCheckIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" data-icon="unlocked" {...props}>
+      <circle cx="12" cy="12" r="9" fill="currentColor" />
+      <path
+        d="m8 12.4 2.7 2.7 5.4-5.8"
+        stroke="var(--bg)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 

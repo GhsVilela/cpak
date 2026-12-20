@@ -13,7 +13,7 @@ test.describe('game detail pages', () => {
   test('Steam grouped game shows banner, stats, collapsible groups, rarity and archived achievements', async ({
     page,
   }) => {
-    await page.goto('/steam/game/1001?profileId=steam-1');
+    await page.goto('/steam/game?id=1001&profileId=steam-1');
 
     const hero = page.locator('section').filter({
       has: page.getByRole('heading', { name: 'Hollow Knight', level: 1 }),
@@ -79,7 +79,7 @@ test.describe('game detail pages', () => {
     const celeste = mockApi.state.games.find((game) => game._id === 's2')!;
     celeste.heroImagePath = undefined;
 
-    await page.goto('/steam/game/1002?profileId=steam-1');
+    await page.goto('/steam/game?id=1002&profileId=steam-1');
     const hero = page.locator('section').filter({
       has: page.getByRole('heading', { name: 'Celeste', level: 1 }),
     });
@@ -103,7 +103,7 @@ test.describe('game detail pages', () => {
     game.ownershipSource = 'played_history';
     game.achievementsFetchFailed = true;
 
-    await page.goto('/steam/game/1001?profileId=steam-1');
+    await page.goto('/steam/game?id=1001&profileId=steam-1');
     await expect(page.getByText('Revoked License')).toBeVisible();
     await expect(page.getByText('Achievement data unavailable')).toBeVisible();
     await expect(page.getByText('This game appears in your play history')).toBeVisible();
@@ -112,7 +112,7 @@ test.describe('game detail pages', () => {
   test('Xbox detail shows gamified stats and grouped achievements with gamerscore', async ({
     page,
   }) => {
-    await page.goto('/xbox/game/2001?profileId=xbox-1');
+    await page.goto('/xbox/game?id=2001&profileId=xbox-1');
 
     const hero = page.locator('section').filter({
       has: page.getByRole('heading', { name: 'Halo Infinite', level: 1 }),
@@ -145,7 +145,7 @@ test.describe('game detail pages', () => {
   });
 
   test('PlayStation detail shows trophy grades, hidden trophies, groups and rarity', async ({ page }) => {
-    await page.goto('/playstation/game/3001?profileId=ps-1');
+    await page.goto('/playstation/game?id=3001&profileId=ps-1');
 
     const hero = page.locator('section').filter({
       has: page.getByRole('heading', { name: 'God of War Ragnarök', level: 1 }),
@@ -176,7 +176,7 @@ test.describe('game detail pages', () => {
     page,
     mockApi,
   }) => {
-    await page.goto('/playstation/game/3002?profileId=ps-1');
+    await page.goto('/playstation/game?id=3002&profileId=ps-1');
     await expect(page.getByRole('heading', { name: 'Unlocked (1)', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Locked (1)', exact: true })).toBeVisible();
     await expect(page.locator('main [aria-expanded]')).toHaveCount(0);
@@ -189,14 +189,14 @@ test.describe('game detail pages', () => {
       achievement.groupOrder = 0;
     }
 
-    await page.goto('/playstation/game/3002?profileId=ps-1');
+    await page.goto('/playstation/game?id=3002&profileId=ps-1');
     const group = groupButton(page, 'Base Game');
     await expect(group).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('heading', { name: 'Rescue Bot', exact: true })).toBeVisible();
   });
 
   test('detail page error state offers a working back action', async ({ page }) => {
-    await page.goto('/steam/game/does-not-exist?profileId=steam-1');
+    await page.goto('/steam/game?id=does-not-exist&profileId=steam-1');
     await expect(page.locator('main [role="alert"]')).toContainText('API error');
     await page.getByRole('button', { name: 'Back to games' }).click();
     await expect(page).toHaveURL(/\/steam\/\?profileId=steam-1$/);

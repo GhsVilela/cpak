@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSelector, { type SelectedProfileSummary } from '../../components/ProfileSelector';
 import GameGrid from '../../components/GameGrid';
 import GameToolbar from '../../components/GameToolbar';
@@ -51,6 +52,12 @@ interface GamesResponse {
     /** Xbox's own Mythic achievement total for the profile. */
     mythicAchievementsUnlocked?: number;
   };
+}
+
+interface GameSummary {
+  totalCurrentGamerscore?: number;
+  totalAchievementsUnlocked?: number;
+  mythicAchievementsUnlocked?: number;
 }
 
 interface SyncStatus {
@@ -129,6 +136,10 @@ function XboxPageContent() {
   const [baseAchievementsUnlocked, setBaseAchievementsUnlocked] = useState<number | undefined>(undefined);
   const [xbox360AchievementsUnlocked, setXbox360AchievementsUnlocked] = useState<number | undefined>(undefined);
   const [mythicAchievements, setMythicAchievements] = useState<number | undefined>(undefined);
+  // Profile whose base stats have finished loading, so the last-sync strip
+  // never renders half-populated while base stats are still in flight.
+  const [baseStatsProfileId, setBaseStatsProfileId] = useState<string | null>(null);
+  const baseStatsRequestRef = useRef(0);
   const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>(
     searchParams.get('profileId') || undefined
   );
@@ -154,6 +165,8 @@ function XboxPageContent() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const lastSyncNotified = useRef<string | null>(null);
+  const syncRequestInFlight = useRef(false);
+  const syncPollRef = useRef<NodeJS.Timeout | null>(null);
 
   // Backup/Restore status (to block sync during backup/restore)
   const [backupRestoreStatus, setBackupRestoreStatus] = useState<BackupRestoreStatus | null>(null);
@@ -204,6 +217,29 @@ function XboxPageContent() {
     }).catch(() => {/* ignore */});
   }, [tokenExpired]);
 
+  // Clear profile-specific summary/status while switching profiles so stale
+  // values cannot flash before the new profile's requests finish.
+  useEffect(() => {
+    setSyncStatus(null);
+    setBaseGamerscore(undefined);
+    setXbox360Gamerscore(undefined);
+    setBaseAchievementsUnlocked(undefined);
+    setXbox360AchievementsUnlocked(undefined);
+    setMythicAchievements(undefined);
+    setBaseStatsProfileId(null);
+    lastSyncNotified.current = null;
+  }, [selectedProfileId]);
+
+  // Base stats only depend on the profile and completed syncs, not on the
+  // current page/sort/filter state.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    void loadBaseGamerscore(selectedProfileId);
+    return () => {
+      baseStatsRequestRef.current += 1;
+    };
+  }, [selectedProfileId, reloadTrigger]);
+
   useEffect(() => {
     if (selectedProfileId) {
       const savedOnlyCompleted = localStorage.getItem(`xbox_onlyCompleted_${selectedProfileId}`) === 'true';
@@ -225,7 +261,6 @@ function XboxPageContent() {
       loadGames({ onlyCompleted: savedOnlyCompleted, onlyMythic: savedOnlyMythic, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
-      loadBaseGamerscore();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, generationFilter, searchQuery]);
@@ -262,21 +297,24 @@ function XboxPageContent() {
   // Cleanup polling on unmount
   useEffect(() => {
     return () => {
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+      if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
       }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       if (backupRestorePollInterval) {
         clearInterval(backupRestorePollInterval);
       }
     };
-  }, [syncPollInterval, backupRestorePollInterval]);
+  }, [backupRestorePollInterval]);
 
   const handleProfileChange = (profileId: string) => {
     // Stop any existing polling
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
-      setSyncPollInterval(null);
-    }
+    stopSyncPolling();
     if (backupRestorePollInterval) {
       clearInterval(backupRestorePollInterval);
       setBackupRestorePollInterval(null);
@@ -287,20 +325,26 @@ function XboxPageContent() {
   };
 
   // Fetch unfiltered gamerscore totals (persists regardless of UI filters)
-  const loadBaseGamerscore = async () => {
-    if (!selectedProfileId) return;
+  const loadBaseGamerscore = async (profileId = selectedProfileId) => {
+    if (!profileId) return;
+    const requestId = ++baseStatsRequestRef.current;
     try {
       const [allRes, x360Res] = await Promise.all([
-        apiClient.get<GamesResponse>(`/games?platform=xbox&profileId=${selectedProfileId}&limit=1&offset=0`),
-        apiClient.get<GamesResponse>(`/games?platform=xbox&profileId=${selectedProfileId}&limit=1&offset=0&device=Xbox360`),
+        apiClient.get<GameSummary>(`/games/summary?platform=xbox&profileId=${profileId}`),
+        apiClient.get<GameSummary>(`/games/summary?platform=xbox&profileId=${profileId}&device=Xbox360`),
       ]);
-      setBaseGamerscore(allRes.pagination.totalCurrentGamerscore);
-      setXbox360Gamerscore(x360Res.pagination.totalCurrentGamerscore);
-      setBaseAchievementsUnlocked(allRes.pagination.totalAchievementsUnlocked);
-      setXbox360AchievementsUnlocked(x360Res.pagination.totalAchievementsUnlocked);
-      setMythicAchievements(allRes.pagination.mythicAchievementsUnlocked);
+      if (requestId !== baseStatsRequestRef.current) return;
+      setBaseGamerscore(allRes.totalCurrentGamerscore);
+      setXbox360Gamerscore(x360Res.totalCurrentGamerscore);
+      setBaseAchievementsUnlocked(allRes.totalAchievementsUnlocked);
+      setXbox360AchievementsUnlocked(x360Res.totalAchievementsUnlocked);
+      setMythicAchievements(allRes.mythicAchievementsUnlocked);
     } catch {
       // ignore — not critical
+    } finally {
+      if (requestId === baseStatsRequestRef.current) {
+        setBaseStatsProfileId(profileId);
+      }
     }
   };
 
@@ -355,18 +399,26 @@ function XboxPageContent() {
     setBackupRestorePollInterval(interval);
   };
 
+  const stopSyncPolling = () => {
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
+    setSyncPollInterval(null);
+  };
+
   // Load sync status from server
   const loadSyncStatus = async () => {
     if (!selectedProfileId) return null;
 
     try {
-      const response = await fetch(`/api/sync/status?profileId=${selectedProfileId}`);
+      const response = await fetchWithTimeout(`/api/sync/status?profileId=${selectedProfileId}`, {}, 8000);
       if (response.ok) {
         const data = await response.json();
         setSyncStatus(data);
 
         // If there's an active sync, start polling
-        if (data.current && !syncPollInterval) {
+        if (data.current && !syncPollRef.current) {
           startSyncPolling();
         }
 
@@ -380,32 +432,42 @@ function XboxPageContent() {
 
   // Start polling for sync status
   const startSyncPolling = () => {
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
     }
 
     const interval = setInterval(async () => {
-      const status = await loadSyncStatus();
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        const status = await loadSyncStatus();
 
-      if (!status?.current) {
-        clearInterval(interval);
-        setSyncPollInterval(null);
+        // Ignore transient fetch failures and keep polling.
+        if (status && !status.current) {
+          clearInterval(interval);
+          if (syncPollRef.current === interval) syncPollRef.current = null;
+          setSyncPollInterval(null);
 
-        if (status?.lastCompleted?.completedAt) {
-          const completedAt = status.lastCompleted.completedAt;
-          if (completedAt !== lastSyncNotified.current) {
-            if (status.lastCompleted.status === 'success') {
-              showToast('Sync completed successfully!', 'success');
-            } else {
-              showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+          if (status.lastCompleted?.completedAt) {
+            const completedAt = status.lastCompleted.completedAt;
+            if (completedAt !== lastSyncNotified.current) {
+              if (status.lastCompleted.status === 'success') {
+                showToast('Sync completed successfully!', 'success');
+              } else {
+                showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+              }
+              lastSyncNotified.current = completedAt;
+              setReloadTrigger((prev) => prev + 1);
             }
-            lastSyncNotified.current = completedAt;
-            setReloadTrigger((prev) => prev + 1);
           }
         }
+      } finally {
+        syncRequestInFlight.current = false;
       }
     }, 1000);
 
+    syncPollRef.current = interval;
     setSyncPollInterval(interval);
   };
 
@@ -432,10 +494,7 @@ function XboxPageContent() {
     try {
       await apiClient.delete(`/sync/cancel/${syncStatus.current.operationId}`);
       showToast('Sync cancelled', 'success');
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
-        setSyncPollInterval(null);
-      }
+      stopSyncPolling();
       await loadSyncStatus();
     } catch {
       showToast('Failed to cancel sync', 'error');
@@ -495,6 +554,7 @@ function XboxPageContent() {
       if (searchQuery) {
         params.append('search', searchQuery);
       }
+      params.append('includeStats', 'false');
 
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
       setGames(response.data);
@@ -521,7 +581,7 @@ function XboxPageContent() {
           selectedProfileId ? (
             <>
               <a
-                href={actionsLocked ? undefined : `/settings/edit/${selectedProfileId}?returnTo=${encodeURIComponent(`/xbox?profileId=${selectedProfileId}`)}`}
+                href={actionsLocked ? undefined : `/settings/edit?id=${encodeURIComponent(selectedProfileId)}&returnTo=${encodeURIComponent(`/xbox?profileId=${selectedProfileId}`)}`}
                 className="btn btn-secondary"
                 aria-disabled={actionsLocked}
               >
@@ -582,7 +642,7 @@ function XboxPageContent() {
         )}
 
         {/* Last Sync Info */}
-        {selectedProfileId && !syncStatus?.current && syncStatus?.lastCompleted && (
+        {selectedProfileId && baseStatsProfileId === selectedProfileId && !syncStatus?.current && syncStatus?.lastCompleted && (
           <StatsStrip className="mb-4">
             {mythicAchievements !== undefined && (
               <StatTile

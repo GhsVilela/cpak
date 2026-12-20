@@ -1,10 +1,10 @@
 name: Release
 
-# Trigger on semantic version tags (v1.2.3 format, including pre-releases like v1.2.3-beta)
+# Trigger on stable semantic version tags (v1.2.3). Pre-releases use prerelease.yml.
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -57,7 +57,7 @@ jobs:
             org.opencontainers.image.url=https://github.com/ghsvilela/cpak
             org.opencontainers.image.source=https://github.com/ghsvilela/cpak
             org.opencontainers.image.documentation=https://github.com/ghsvilela/cpak/blob/main/README.md
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=AGPL-3.0-only
       
       - name: Login to Docker Hub
         uses: docker/login-action@v3
@@ -120,3 +120,9 @@ jobs:
             Access at: http://localhost:8000
             
             See the [Quick Start guide](https://github.com/ghsvilela/cpak/blob/main/README.md#quick-start) in README.md for more deployment options.
+            
+            ## Desktop and Android
+            
+            Unsigned Windows/Linux desktop builds and the self-signed Android APK are attached to this release when available.
+            See the [desktop and Android guide](https://github.com/ghsvilela/cpak/blob/main/docs/desktop-and-android.md) for installation, Windows SmartScreen, and Android sideload instructions.
+            SHA256 checksums are published as per-platform `SHA256SUMS-*.txt` files.

@@ -129,7 +129,7 @@ export default function GameGrid({ games, loading = false, emptyMessage = 'No ga
                 ? 'flex h-[68px] items-center gap-3 rounded-2xl p-3'
                 : viewMode === 'hero'
                   ? 'aspect-[16/9] rounded-[20px] sm:aspect-[16/7]'
-                  : 'aspect-square rounded-[15px] sm:rounded-[18px]'
+                  : 'aspect-[2/3] rounded-[15px] sm:rounded-[18px]'
             }`}
           >
             {viewMode === 'list' && (

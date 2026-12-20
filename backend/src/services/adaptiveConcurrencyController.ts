@@ -98,7 +98,10 @@ export class AdaptiveConcurrencyController {
       );
       
       if (this.currentConcurrency !== previousConcurrency) {
-        this.limiter = pLimit(this.currentConcurrency);
+        // Update the existing limiter's limit in place. Replacing the limiter
+        // leaves already-queued work running on the old queue while the new
+        // limiter starts more work, temporarily multiplying concurrency.
+        this.limiter.concurrency = this.currentConcurrency;
         logger.info({
           avgOperationTime,
           threshold: this.slowThreshold,
@@ -115,7 +118,7 @@ export class AdaptiveConcurrencyController {
       );
       
       if (this.currentConcurrency !== previousConcurrency) {
-        this.limiter = pLimit(this.currentConcurrency);
+        this.limiter.concurrency = this.currentConcurrency;
         logger.info({
           avgOperationTime,
           threshold: this.fastThreshold,
@@ -142,7 +145,7 @@ export class AdaptiveConcurrencyController {
     if (cap < this.currentConcurrency) {
       const prev = this.currentConcurrency;
       this.currentConcurrency = Math.max(this.minConcurrency, cap);
-      this.limiter = pLimit(this.currentConcurrency);
+      this.limiter.concurrency = this.currentConcurrency;
       logger.info({ previousConcurrency: prev, newConcurrency: this.currentConcurrency, cap }, 'Concurrency capped to batch size');
     }
   }
@@ -177,7 +180,7 @@ export class AdaptiveConcurrencyController {
    */
   reset(): void {
     this.currentConcurrency = this.startingConcurrency;
-    this.limiter = pLimit(this.currentConcurrency);
+    this.limiter.concurrency = this.currentConcurrency;
     this.recentOperationTimes = [];
     logger.debug('AdaptiveConcurrencyController reset to initial state');
   }

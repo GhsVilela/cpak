@@ -1,11 +1,18 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
-import sharp from 'sharp';
 import { Game } from '../../models/game.js';
 import { Profile } from '../../models/profile.js';
 import { Achievement } from '../../models/achievement.js';
 import { logger } from '../../utils/logger.js';
+import { config } from '../../utils/config.js';
+import {
+  applySummaryFilterOptions,
+  computeProfileGameSummary,
+  getPlayStationPlatinumGameIds,
+  getSteamBaseCompletionMap,
+  type SummaryFilterOptions,
+} from '../../services/profileSummary.js';
 
 interface GamesQuery {
   platform?: 'steam' | 'xbox' | 'playstation';
@@ -26,6 +33,15 @@ interface GamesQuery {
   device?: string;
   /** Search games by title (case-insensitive substring match) */
   search?: string;
+  /** Set to false to omit profile-wide summary calculations. */
+  includeStats?: string;
+}
+
+interface GameSummaryQuery {
+  platform?: 'steam' | 'xbox' | 'playstation';
+  profileId?: string;
+  device?: string;
+  excludeHidden?: string;
 }
 
 export async function getGames(
@@ -52,6 +68,7 @@ export async function getGames(
     // Parse and validate pagination params
     const limitNum = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500); // Max 500
     const offsetNum = Math.max(parseInt(offset, 10) || 0, 0);
+    const includeStats = req.query.includeStats !== 'false';
 
     const filter: any = {};
 
@@ -179,7 +196,7 @@ export async function getGames(
     let totalMaxGamerscore: number | undefined;
     let totalAchievementsUnlocked: number | undefined;
     let mythicAchievementsUnlocked: number | undefined;
-    if (filter.platform === 'xbox' && filter.profileId) {
+    if (includeStats && filter.platform === 'xbox' && filter.profileId) {
       const gsAgg = await Game.aggregate([
         { $match: filter },
         {
@@ -214,7 +231,7 @@ export async function getGames(
     }
 
     // For Steam profiles, aggregate total achievements unlocked across all games
-    if (filter.platform === 'steam' && filter.profileId) {
+    if (includeStats && filter.platform === 'steam' && filter.profileId) {
       const achAgg = await Game.aggregate([
         { $match: filter },
         { $group: { _id: null, total: { $sum: { $ifNull: ['$achievementsUnlocked', 0] } } } },
@@ -230,7 +247,7 @@ export async function getGames(
     let completedGamesTotal: number | undefined;
     let completedGroupsTotal: number | undefined;
     let rareAchievementsTotal: number | undefined;
-    if (filter.platform === 'steam' && filter.profileId) {
+    if (includeStats && filter.platform === 'steam' && filter.profileId) {
       // Count completed achievement groups — the unit of completion. A non-split
       // game has a single group (its base achievements), so it counts once; a
       // game with separate DLC/update groups counts once per completed group.
@@ -298,7 +315,7 @@ export async function getGames(
 
     // For PlayStation profiles, aggregate trophy summary across all games
     let trophySummary: { totalBronze: number; totalSilver: number; totalGold: number; totalPlatinum: number } | undefined;
-    if (filter.platform === 'playstation' && filter.profileId) {
+    if (includeStats && filter.platform === 'playstation' && filter.profileId) {
       const trophyAgg = await Game.aggregate([
         { $match: { profileId: filter.profileId, platform: 'playstation' } },
         {
@@ -340,27 +357,9 @@ export async function getGames(
     // without set data (legacy schema) fall back to their overall totals.
     let responseGames: any[] = games;
     if (filter.platform === 'steam' && filter.profileId && games.length > 0) {
-      const baseGroupAgg = await Achievement.aggregate([
-        {
-          $match: {
-            platform: 'steam',
-            profileId: filter.profileId,
-            gameId: { $in: games.map((game) => game._id) },
-            groupId: '0',
-            availability: { $nin: ['archived', 'removed'] },
-          },
-        },
-        {
-          $group: {
-            _id: '$gameId',
-            total: { $sum: 1 },
-            unlocked: { $sum: { $cond: [{ $ifNull: ['$unlockedAt', false] }, 1, 0] } },
-          },
-        },
-      ]);
-
-      const baseGroupByGame = new Map<string, { total: number; unlocked: number }>(
-        baseGroupAgg.map((entry) => [String(entry._id), { total: entry.total, unlocked: entry.unlocked }]),
+      const baseGroupByGame = await getSteamBaseCompletionMap(
+        filter.profileId,
+        games.map((game) => game._id),
       );
 
       responseGames = games.map((game) => {
@@ -387,13 +386,10 @@ export async function getGames(
     // syncs store this on the game, but fall back to the trophy records so
     // libraries synced before the flag existed behave the same.
     if (filter.platform === 'playstation' && filter.profileId && games.length > 0) {
-      const platinumGameIds = await Achievement.distinct('gameId', {
-        platform: 'playstation',
-        profileId: filter.profileId,
-        gameId: { $in: games.map((game) => game._id) },
-        trophyGrade: 'platinum',
-      });
-      const platinumGames = new Set(platinumGameIds.map((id) => String(id)));
+      const platinumGames = await getPlayStationPlatinumGameIds(
+        filter.profileId,
+        games.map((game) => game._id),
+      );
 
       responseGames = responseGames.map((game) => ({
         ...game,
@@ -425,6 +421,54 @@ export async function getGames(
     });
   } catch (error) {
     logger.error({ error }, 'Failed to fetch games');
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+}
+
+export async function getGameSummary(
+  req: FastifyRequest<{ Querystring: GameSummaryQuery }>,
+  reply: FastifyReply,
+) {
+  try {
+    const { platform, profileId, device, excludeHidden } = req.query;
+
+    if (!platform || !['steam', 'xbox', 'playstation'].includes(platform)) {
+      return reply.status(400).send({ error: 'Invalid platform' });
+    }
+    if (!profileId) {
+      return reply.status(400).send({ error: 'profileId is required' });
+    }
+
+    const profile = await Profile.findById(profileId);
+    if (!profile) {
+      return reply.status(404).send({ error: 'Profile not found' });
+    }
+
+    const filter: any = {
+      platform,
+      profileId: profile._id,
+    };
+    const options: SummaryFilterOptions = {
+      device,
+      excludeHidden: excludeHidden === 'true',
+    };
+    applySummaryFilterOptions(filter, options);
+
+    const summary = await computeProfileGameSummary({
+      platform,
+      profileId: String(profile._id),
+      profileDoc: profile,
+      filter,
+      options,
+    });
+
+    reply.send({
+      platform,
+      profileId: String(profile._id),
+      ...summary,
+    });
+  } catch (error) {
+    logger.error({ error }, 'Failed to fetch game summary');
     reply.status(500).send({ error: 'Internal server error' });
   }
 }
@@ -469,7 +513,7 @@ export async function getGameById(
   }
 }
 
-const IMAGES_BASE_DIR = process.env.IMAGES_DIR || '/app/data/images';
+const IMAGES_BASE_DIR = config.IMAGES_DIR;
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 
 const IMAGE_DIMENSIONS: Record<string, { width: number; height: number }> = {
@@ -544,6 +588,7 @@ export async function uploadGameImage(
     }
 
     const fileBuffer = await data.toBuffer();
+    const sharp = (await import('sharp')).default;
 
     if (fileBuffer.length > MAX_IMAGE_SIZE) {
       return reply.status(400).send({ error: 'File exceeds 10MB limit' });

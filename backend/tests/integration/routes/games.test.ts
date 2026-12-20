@@ -977,3 +977,160 @@ describe('GET /api/games highlight filters', () => {
     ]);
   });
 });
+
+describe('GET /api/games/summary', () => {
+  it('returns Steam profile summary stats', async () => {
+    const profile = await Profile.create({
+      platform: 'steam',
+      profileId: 'steam-summary-test',
+      displayName: 'Steam Summary',
+      credentials: {},
+    });
+    const games = await Game.create([
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'sum1',
+        title: 'Completed Game',
+        achievementsTotal: 2,
+        achievementsUnlocked: 2,
+        completionPercent: 100,
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'steam',
+        profileId: profile._id,
+        gameId: 'sum2',
+        title: 'Half Game',
+        achievementsTotal: 2,
+        achievementsUnlocked: 1,
+        completionPercent: 50,
+        lastSyncedAt: new Date(),
+      },
+    ]);
+    await Achievement.create([
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 's1', name: 'Rare', groupId: '0', unlockedAt: new Date(), globalPercent: 4 },
+      { platform: 'steam', profileId: profile._id, gameId: games[0]._id, achievementId: 's2', name: 'Common', groupId: '0', unlockedAt: new Date(), globalPercent: 40 },
+      { platform: 'steam', profileId: profile._id, gameId: games[1]._id, achievementId: 's3', name: 'Locked', groupId: '0', globalPercent: 50 },
+      { platform: 'steam', profileId: profile._id, gameId: games[1]._id, achievementId: 's4', name: 'DLC', groupId: '1', unlockedAt: new Date(), globalPercent: 50 },
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games/summary?platform=steam&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      platform: 'steam',
+      totalGames: 2,
+      totalAchievementsUnlocked: 3,
+      completedGamesTotal: 1,
+      completedGroupsTotal: 2,
+      completedTotal: 2,
+      averageCompletionPercent: 75,
+      rareAchievementsTotal: 1,
+    });
+  });
+
+  it('supports Xbox device-filtered summaries and keeps unfiltered Mythic totals', async () => {
+    const profile = await Profile.create({
+      platform: 'xbox',
+      profileId: 'xbox-summary-test',
+      displayName: 'Xbox Summary',
+      credentials: {},
+      xboxAchievementSummary: { mythicsUnlocked: 7 },
+    });
+    await Game.create([
+      {
+        platform: 'xbox',
+        profileId: profile._id,
+        gameId: 'xs1',
+        title: 'Series Game',
+        achievementsTotal: 10,
+        achievementsUnlocked: 5,
+        completionPercent: 50,
+        currentGamerscore: 500,
+        maxGamerscore: 1000,
+        devices: ['XboxSeries'],
+        lastSyncedAt: new Date(),
+      },
+      {
+        platform: 'xbox',
+        profileId: profile._id,
+        gameId: 'xs2',
+        title: '360 Game',
+        achievementsTotal: 10,
+        achievementsUnlocked: 2,
+        completionPercent: 20,
+        currentGamerscore: 100,
+        maxGamerscore: 1000,
+        devices: ['Xbox360'],
+        lastSyncedAt: new Date(),
+      },
+    ]);
+
+    const all = await app.inject({
+      method: 'GET',
+      url: `/api/games/summary?platform=xbox&profileId=${profile._id}`,
+    });
+    expect(all.statusCode).toBe(200);
+    expect(all.json()).toMatchObject({
+      totalGames: 2,
+      totalCurrentGamerscore: 600,
+      totalMaxGamerscore: 2000,
+      totalAchievementsUnlocked: 7,
+      mythicAchievementsUnlocked: 7,
+    });
+
+    const x360 = await app.inject({
+      method: 'GET',
+      url: `/api/games/summary?platform=xbox&profileId=${profile._id}&device=Xbox360`,
+    });
+    expect(x360.statusCode).toBe(200);
+    expect(x360.json()).toMatchObject({
+      totalGames: 1,
+      totalCurrentGamerscore: 100,
+      totalMaxGamerscore: 1000,
+      totalAchievementsUnlocked: 2,
+    });
+  });
+
+  it('returns PlayStation trophy summary and validates query input', async () => {
+    const profile = await Profile.create({
+      platform: 'playstation',
+      profileId: 'ps-summary-test',
+      displayName: 'PS Summary',
+      credentials: {},
+    });
+    await Game.create({
+      platform: 'playstation',
+      profileId: profile._id,
+      gameId: 'pss1',
+      title: 'PS Game',
+      achievementsTotal: 10,
+      achievementsUnlocked: 5,
+      completionPercent: 50,
+      trophyBronze: 4,
+      trophySilver: 2,
+      trophyGold: 1,
+      trophyPlatinum: 1,
+      lastSyncedAt: new Date(),
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games/summary?platform=playstation&profileId=${profile._id}`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().trophySummary).toEqual({
+      totalBronze: 4,
+      totalSilver: 2,
+      totalGold: 1,
+      totalPlatinum: 1,
+    });
+
+    expect((await app.inject({ method: 'GET', url: '/api/games/summary?platform=invalid' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/games/summary?platform=steam' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: `/api/games/summary?platform=steam&profileId=000000000000000000000000` })).statusCode).toBe(404);
+  });
+});

@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSelector, { type SelectedProfileSummary } from '../../components/ProfileSelector';
 import GameGrid from '../../components/GameGrid';
 import GameToolbar from '../../components/GameToolbar';
@@ -52,6 +53,10 @@ interface GamesResponse {
     hasMore: boolean;
     trophySummary?: TrophySummary;
   };
+}
+
+interface GameSummary {
+  trophySummary?: TrophySummary;
 }
 
 interface SyncStatus {
@@ -126,6 +131,10 @@ function PlayStationPageContent() {
   const [generationFilter, setGenerationFilter] = useState('');
   const [trophySummary, setTrophySummary] = useState<TrophySummary | undefined>(undefined);
   const [baseTrophySummary, setBaseTrophySummary] = useState<TrophySummary | undefined>(undefined);
+  // Profile whose base stats have finished loading, so the last-sync strip
+  // never renders half-populated while base stats are still in flight.
+  const [baseStatsProfileId, setBaseStatsProfileId] = useState<string | null>(null);
+  const baseStatsRequestRef = useRef(0);
   const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>(
     searchParams.get('profileId') || undefined
   );
@@ -150,6 +159,8 @@ function PlayStationPageContent() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const lastSyncNotified = useRef<string | null>(null);
+  const syncRequestInFlight = useRef(false);
+  const syncPollRef = useRef<NodeJS.Timeout | null>(null);
 
   // Backup/Restore status (to block edit/sync during backup/restore)
   const [backupRestoreStatus, setBackupRestoreStatus] = useState<BackupRestoreStatus | null>(null);
@@ -187,6 +198,25 @@ function PlayStationPageContent() {
           : false
     );
 
+  // Clear profile-specific summary/status while switching profiles so stale
+  // values cannot flash before the new profile's requests finish.
+  useEffect(() => {
+    setSyncStatus(null);
+    setBaseTrophySummary(undefined);
+    setBaseStatsProfileId(null);
+    lastSyncNotified.current = null;
+  }, [selectedProfileId]);
+
+  // Base stats only depend on the profile and completed syncs, not on the
+  // current page/sort/filter state.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    void loadBaseTrophySummary(selectedProfileId);
+    return () => {
+      baseStatsRequestRef.current += 1;
+    };
+  }, [selectedProfileId, reloadTrigger]);
+
   useEffect(() => {
     if (selectedProfileId) {
       const savedOnlyCompleted = localStorage.getItem(`playstation_onlyCompleted_${selectedProfileId}`) === 'true';
@@ -208,7 +238,6 @@ function PlayStationPageContent() {
       loadGames({ onlyCompleted: savedOnlyCompleted, onlyPlatinum: savedOnlyPlatinum, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
-      loadBaseTrophySummary();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, generationFilter, searchQuery]);
@@ -245,14 +274,20 @@ function PlayStationPageContent() {
   // Cleanup polling on unmount
   useEffect(() => {
     return () => {
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+      if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
       }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       if (backupRestorePollInterval) {
         clearInterval(backupRestorePollInterval);
       }
     };
-  }, [syncPollInterval, backupRestorePollInterval]);
+  }, [backupRestorePollInterval]);
 
   // Load backup/restore status to check if operations are in progress
   const loadBackupRestoreStatus = async () => {
@@ -295,25 +330,28 @@ function PlayStationPageContent() {
   };
 
   const handleProfileChange = (profileId: string) => {
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
-      setSyncPollInterval(null);
-    }
+    stopSyncPolling();
     setSelectedProfileId(profileId);
     setCurrentPage(1);
     router.push(`/playstation?profileId=${profileId}`, { scroll: false });
   };
 
   // Fetch unfiltered trophy totals (persists regardless of UI filters)
-  const loadBaseTrophySummary = async () => {
-    if (!selectedProfileId) return;
+  const loadBaseTrophySummary = async (profileId = selectedProfileId) => {
+    if (!profileId) return;
+    const requestId = ++baseStatsRequestRef.current;
     try {
-      const res = await apiClient.get<GamesResponse>(
-        `/games?platform=playstation&profileId=${selectedProfileId}&limit=1&offset=0`
+      const res = await apiClient.get<GameSummary>(
+        `/games/summary?platform=playstation&profileId=${profileId}`
       );
-      setBaseTrophySummary(res.pagination.trophySummary);
+      if (requestId !== baseStatsRequestRef.current) return;
+      setBaseTrophySummary(res.trophySummary);
     } catch {
       // ignore
+    } finally {
+      if (requestId === baseStatsRequestRef.current) {
+        setBaseStatsProfileId(profileId);
+      }
     }
   };
 
@@ -328,15 +366,23 @@ function PlayStationPageContent() {
     await loadGames({ page: 1, perPage: newItemsPerPage });
   };
 
+  const stopSyncPolling = () => {
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
+    setSyncPollInterval(null);
+  };
+
   // Load sync status from server
   const loadSyncStatus = async () => {
     if (!selectedProfileId) return null;
     try {
-      const response = await fetch(`/api/sync/status?profileId=${selectedProfileId}`);
+      const response = await fetchWithTimeout(`/api/sync/status?profileId=${selectedProfileId}`, {}, 8000);
       if (response.ok) {
         const data = await response.json();
         setSyncStatus(data);
-        if (data.current && !syncPollInterval) {
+        if (data.current && !syncPollRef.current) {
           startSyncPolling();
         }
         return data;
@@ -348,26 +394,38 @@ function PlayStationPageContent() {
   };
 
   const startSyncPolling = () => {
-    if (syncPollInterval) clearInterval(syncPollInterval);
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
     const interval = setInterval(async () => {
-      const status = await loadSyncStatus();
-      if (!status?.current) {
-        clearInterval(interval);
-        setSyncPollInterval(null);
-        if (status?.lastCompleted?.completedAt) {
-          const completedAt = status.lastCompleted.completedAt;
-          if (completedAt !== lastSyncNotified.current) {
-            if (status.lastCompleted.status === 'success') {
-              showToast('Sync completed successfully!', 'success');
-            } else {
-              showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        const status = await loadSyncStatus();
+        // Ignore transient fetch failures and keep polling.
+        if (status && !status.current) {
+          clearInterval(interval);
+          if (syncPollRef.current === interval) syncPollRef.current = null;
+          setSyncPollInterval(null);
+          if (status.lastCompleted?.completedAt) {
+            const completedAt = status.lastCompleted.completedAt;
+            if (completedAt !== lastSyncNotified.current) {
+              if (status.lastCompleted.status === 'success') {
+                showToast('Sync completed successfully!', 'success');
+              } else {
+                showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+              }
+              lastSyncNotified.current = completedAt;
+              setReloadTrigger((prev) => prev + 1);
             }
-            lastSyncNotified.current = completedAt;
-            setReloadTrigger((prev) => prev + 1);
           }
         }
+      } finally {
+        syncRequestInFlight.current = false;
       }
     }, 1000);
+    syncPollRef.current = interval;
     setSyncPollInterval(interval);
   };
 
@@ -390,7 +448,7 @@ function PlayStationPageContent() {
     try {
       await apiClient.delete(`/sync/cancel/${syncStatus.current.operationId}`);
       showToast('Sync cancelled', 'success');
-      if (syncPollInterval) { clearInterval(syncPollInterval); setSyncPollInterval(null); }
+      stopSyncPolling();
       await loadSyncStatus();
     } catch {
       showToast('Failed to cancel sync', 'error');
@@ -434,6 +492,7 @@ function PlayStationPageContent() {
       if (!effectiveShowHidden) params.append('excludeHidden', 'true');
       if (generationFilter) params.append('device', generationFilter);
       if (searchQuery) params.append('search', searchQuery);
+      params.append('includeStats', 'false');
 
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
       setGames(response.data);
@@ -459,7 +518,7 @@ function PlayStationPageContent() {
           selectedProfileId ? (
             <>
               <a
-                href={actionsLocked ? undefined : `/settings/edit/${selectedProfileId}?returnTo=${encodeURIComponent(`/playstation?profileId=${selectedProfileId}`)}`}
+                href={actionsLocked ? undefined : `/settings/edit?id=${encodeURIComponent(selectedProfileId)}&returnTo=${encodeURIComponent(`/playstation?profileId=${selectedProfileId}`)}`}
                 className="btn btn-secondary"
                 aria-disabled={actionsLocked}
               >
@@ -515,7 +574,7 @@ function PlayStationPageContent() {
         )}
 
         {/* Trophy summary + last sync info */}
-        {selectedProfileId && !syncStatus?.current && (
+        {selectedProfileId && baseStatsProfileId === selectedProfileId && !syncStatus?.current && (
           <StatsStrip className="mb-4">
             {baseTrophySummary && (baseTrophySummary.totalBronze + baseTrophySummary.totalSilver + baseTrophySummary.totalGold + baseTrophySummary.totalPlatinum) > 0 && (
               <>

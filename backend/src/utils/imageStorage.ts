@@ -1,18 +1,81 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-import sharp from 'sharp';
+import * as http from 'http';
+import * as https from 'https';
+import type sharp from 'sharp';
 import { logger } from './logger.js';
+import { config } from './config.js';
+import { determineXboxIconCrop } from './xboxIconCrop.js';
 
-const execFileAsync = promisify(execFile);
+type SharpFactory = typeof sharp;
 
-const IMAGES_BASE_DIR = process.env.IMAGES_DIR || '/app/data/images';
+interface ImageDownloadResponse {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  contentType: string;
+  getBody: () => Promise<Buffer>;
+}
+
+let sharpFactoryPromise: Promise<SharpFactory> | null = null;
+
+async function getSharp(): Promise<SharpFactory> {
+  if (!sharpFactoryPromise) {
+    sharpFactoryPromise = import('sharp').then((module) => (module as unknown as { default: SharpFactory }).default);
+  }
+  return sharpFactoryPromise;
+}
+
+const IMAGES_BASE_DIR = config.IMAGES_DIR;
+const XBOX_ICON_CROP_VERSION = 'v6';
 
 export type ImageType = 'icon' | 'iconGray' | 'grid' | 'header' | 'capsule' | 'hero';
 
 export class ImageStorage {
+  private isXboxAchievementIcon(platform: string, achievementId: string, imageType: ImageType): boolean {
+    return platform === 'xbox' && achievementId !== 'game'
+      && (imageType === 'icon' || imageType === 'iconGray');
+  }
+
+  private getCacheBaseFilename(platform: string, achievementId: string, imageType: ImageType): string {
+    const base = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+    return this.isXboxAchievementIcon(platform, achievementId, imageType)
+      ? `${base}_${XBOX_ICON_CROP_VERSION}`
+      : base;
+  }
+
+  private getStoredFilename(
+    platform: string,
+    achievementId: string,
+    imageType: ImageType,
+    extension: string,
+  ): string {
+    const base = this.getCacheBaseFilename(platform, achievementId, imageType);
+    return `${base}${extension}`;
+  }
+
+  private async cleanupLegacyXboxIconFiles(
+    gameDir: string,
+    achievementId: string,
+    imageType: ImageType,
+    keepFilename: string,
+  ): Promise<void> {
+    const basePrefix = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+    const escapedPrefix = basePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const cachePattern = new RegExp(`^${escapedPrefix}(?:_v\\d+)?\\.[^.]+$`);
+    try {
+      const entries = await fs.promises.readdir(gameDir);
+      await Promise.all(
+        entries
+          .filter((entry) => entry !== keepFilename && cachePattern.test(entry))
+          .map((entry) => fs.promises.rm(path.join(gameDir, entry), { force: true }).catch(() => undefined)),
+      );
+    } catch {
+      // Old cache cleanup is best-effort.
+    }
+  }
+
   /**
    * Download an image from a URL and store it locally
    * @param url - The URL of the image to download
@@ -38,7 +101,7 @@ export class ImageStorage {
       // (any extension) before doing any network I/O. This is especially important for
       // extension-less CDN URLs (e.g. Xbox: /image?url=...) where the URL-based pre-check
       // below would be skipped, causing unnecessary re-downloads every sync.
-      const existingPath = this.checkLocalFile(platform, gameId, achievementId, imageType);
+      const existingPath = await this.checkLocalFileAsync(platform, gameId, achievementId, imageType);
       if (existingPath) {
         logger.debug({ existingPath, platform, gameId, achievementId, imageType }, 'Image already cached locally, skipping download');
         return existingPath;
@@ -68,9 +131,9 @@ export class ImageStorage {
 
       // If the URL has an extension we can pre-check the cache before fetching.
       if (urlExt) {
-        const filename = `${this.sanitizeFilename(achievementId)}_${imageType}${urlExt}`;
+        const filename = this.getStoredFilename(platform, achievementId, imageType, urlExt);
         const filePath = path.join(gameDir, filename);
-        if (fs.existsSync(filePath)) {
+        if (await this.fileExists(filePath)) {
           const relativePath = this.getRelativePath(filePath);
           logger.debug({ filePath, relativePath, platform, gameId, imageType }, 'Image already exists, returning cached path');
           return relativePath;
@@ -86,14 +149,15 @@ export class ImageStorage {
       };
       const MAX_ATTEMPTS = 3;
       const RETRY_BASE_MS = 500;
-      let response!: Response;
+      let response!: ImageDownloadResponse;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         let fetchErr: unknown;
         try {
-          response = await fetch(url, {
-            headers: { ...defaultHeaders, ...(headers ?? {}) },
-            signal: AbortSignal.timeout(timeoutMs ?? 60_000),
-          });
+          response = await this.requestImage(
+            url,
+            { ...defaultHeaders, ...(headers ?? {}) },
+            timeoutMs ?? 60_000,
+          );
           if (response.ok) break;
           // Terminal client errors — no point retrying.
           if (response.status === 404) {
@@ -116,7 +180,7 @@ export class ImageStorage {
           // Timeouts are terminal — retrying a 120s timeout wastes minutes
           // for images that are likely too slow to download right now.
           // They will be retried on the next sync instead.
-          if (msg.includes('abort') || msg.includes('timeout') || (err as any)?.name === 'AbortError' || (err as any)?.name === 'TimeoutError') {
+          if (msg.includes('abort') || msg.includes('timeout') || msg.includes('timed out') || (err as any)?.name === 'AbortError' || (err as any)?.name === 'TimeoutError') {
             logger.warn({ url, platform, gameId, imageType, attempt, err: msg }, 'Download timed out — skipping (will retry on next sync)');
             throw err;
           }
@@ -130,15 +194,15 @@ export class ImageStorage {
       }
 
       // Determine extension: prefer URL path, fall back to Content-Type header.
-      const contentType = response.headers.get('content-type') ?? '';
+      const contentType = response.contentType;
       let ext = urlExt ||
         (contentType.includes('png') ? '.png' :
          contentType.includes('jpeg') || contentType.includes('jpg') ? '.jpg' :
          contentType.includes('webp') ? '.webp' :
          contentType.includes('gif') ? '.gif' : '.png'); // default .png
 
-      const buffer = await response.arrayBuffer();
-      let fileBuffer: Buffer = Buffer.from(buffer) as Buffer;
+      const buffer = await response.getBody();
+      let fileBuffer: Buffer = buffer;
 
       // Resize grid images to the standard 600×900 cover art size and normalise
       // to JPEG. Some sources can return originals up to 3000×4000+
@@ -148,7 +212,7 @@ export class ImageStorage {
       // introduces unnecessary quality loss.
       if (imageType === 'grid') {
         try {
-          const gridMeta = await sharp(fileBuffer).metadata();
+          const gridMeta = await (await getSharp())(fileBuffer).metadata();
           const alreadyCorrectSize = gridMeta.width === 600 && gridMeta.height === 900;
           const alreadyJpeg = gridMeta.format === 'jpeg';
 
@@ -156,7 +220,7 @@ export class ImageStorage {
             // Already 600×900 JPEG — nothing to do.
             ext = '.jpg';
           } else {
-            let pipeline = sharp(fileBuffer);
+            let pipeline = (await getSharp())(fileBuffer);
             if (!alreadyCorrectSize) {
               pipeline = pipeline.resize(600, 900, { fit: 'cover', position: 'centre' });
             }
@@ -171,14 +235,14 @@ export class ImageStorage {
       // Resize hero images to 1920×620 JPEG.
       if (imageType === 'hero') {
         try {
-          const heroMeta = await sharp(fileBuffer).metadata();
+          const heroMeta = await (await getSharp())(fileBuffer).metadata();
           const alreadyCorrectSize = heroMeta.width === 1920 && heroMeta.height === 620;
           const alreadyJpeg = heroMeta.format === 'jpeg';
 
           if (alreadyCorrectSize && alreadyJpeg) {
             ext = '.jpg';
           } else {
-            let pipeline = sharp(fileBuffer);
+            let pipeline = (await getSharp())(fileBuffer);
             if (!alreadyCorrectSize) {
               pipeline = pipeline.resize(1920, 620, { fit: 'cover', position: 'centre' });
             }
@@ -193,14 +257,14 @@ export class ImageStorage {
       // Resize game icon images to 64×64 JPEG.
       if (imageType === 'icon' && achievementId === 'game') {
         try {
-          const iconMeta = await sharp(fileBuffer).metadata();
+          const iconMeta = await (await getSharp())(fileBuffer).metadata();
           const alreadyCorrectSize = iconMeta.width === 64 && iconMeta.height === 64;
           const alreadyJpeg = iconMeta.format === 'jpeg';
 
           if (alreadyCorrectSize && alreadyJpeg) {
             ext = '.jpg';
           } else {
-            let pipeline = sharp(fileBuffer);
+            let pipeline = (await getSharp())(fileBuffer);
             if (!alreadyCorrectSize) {
               pipeline = pipeline.resize(64, 64, { fit: 'cover', position: 'centre' });
             }
@@ -220,18 +284,57 @@ export class ImageStorage {
         }
       }
 
+      // Xbox achievement icons: find the artwork on modern 1920×1080 canvases
+      // and crop a square around it instead of assuming the badge is centered.
+      // Centered badges and full-bleed art use a plain center square crop. The
+      // result is encoded as WebP (quality 85) to keep storage small.
+      if (this.isXboxAchievementIcon(platform, achievementId, imageType)) {
+        try {
+          const sharpFactory = await getSharp();
+          const meta = await sharpFactory(fileBuffer).metadata();
+          const srcW = meta.width ?? 0;
+          const srcH = meta.height ?? 0;
+          const decision = await determineXboxIconCrop(sharpFactory, fileBuffer, srcW, srcH);
+          logger.debug(
+            {
+              url,
+              platform,
+              gameId,
+              achievementId,
+              srcW,
+              srcH,
+              strategy: decision.strategy,
+              crop: decision.region,
+            },
+            'Cropping Xbox achievement icon',
+          );
+
+          fileBuffer = await sharpFactory(fileBuffer)
+            .extract(decision.region)
+            .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 85 })
+            .toBuffer();
+          ext = '.webp';
+        } catch (resizeErr) {
+          logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, 'Failed to crop/resize Xbox icon, storing original');
+        }
+      }
+
       // Generate filename: {achievementId}_{imageType}.{ext}
-      const filename = `${this.sanitizeFilename(achievementId)}_${imageType}${ext}`;
+      const filename = this.getStoredFilename(platform, achievementId, imageType, ext);
       const filePath = path.join(gameDir, filename);
 
       // Check if file already exists (for the extension-less URL path, checked here after fetch)
-      if (fs.existsSync(filePath)) {
+      if (await this.fileExists(filePath)) {
         const relativePath = this.getRelativePath(filePath);
         logger.debug({ filePath, relativePath, platform, gameId, imageType }, 'Image already exists, returning cached path');
         return relativePath;
       }
 
       await fs.promises.writeFile(filePath, fileBuffer);
+      if (this.isXboxAchievementIcon(platform, achievementId, imageType)) {
+        await this.cleanupLegacyXboxIconFiles(gameDir, achievementId, imageType, filename);
+      }
 
       const relativePath = this.getRelativePath(filePath);
       logger.debug({ url, filePath, relativePath }, 'Image downloaded and stored');
@@ -246,7 +349,7 @@ export class ImageStorage {
       const strippedUrl = this.stripMSCDNSizeParams(url);
       if (strippedUrl !== url) {
         logger.warn({ url, strippedUrl, platform, gameId, imageType }, 'MS CDN sized URL failed — retrying without size params');
-        return this.downloadAndStore(strippedUrl, platform, gameId, achievementId, imageType, headers);
+        return this.downloadAndStore(strippedUrl, platform, gameId, achievementId, imageType, headers, timeoutMs);
       }
 
       // Transient network failures ("fetch failed", ECONNRESET, ETIMEDOUT, etc.)
@@ -273,11 +376,9 @@ export class ImageStorage {
   }
 
   /**
-   * Download an image using the system `wget` binary and store it locally.
-   *
-   * Use this instead of `downloadAndStore` when the target CDN blocks Node.js's
-   * TLS fingerprint (JA3) but allows wget, or for large images that benefit from
-   * streaming directly to disk.
+   * Backwards-compatible wrapper for older callers. Downloads now run entirely
+   * through Node (fetch/https) so Windows and Docker don't depend on a system
+   * `wget` binary.
    */
   async downloadAndStoreViaWget(
     url: string,
@@ -285,174 +386,122 @@ export class ImageStorage {
     gameId: string,
     achievementId: string,
     imageType: ImageType,
-    /** Optional extra HTTP headers (e.g. XBL auth) passed as wget --header args */
+    /** Optional extra HTTP headers (e.g. XBL auth) */
     headers?: Record<string, string>,
-    /** Per-request timeout in seconds for wget -T flag (default 60) */
+    /** Per-request timeout in seconds (default 60) */
     timeoutSecs?: number,
   ): Promise<string | undefined> {
-    // Cache hit — no download needed.
-    const cached = this.checkLocalFile(platform, gameId, achievementId, imageType);
-    if (cached) return cached;
-
-    const gameDir = path.join(IMAGES_BASE_DIR, platform, gameId);
-    await fs.promises.mkdir(gameDir, { recursive: true });
-
-    // Determine extension from URL, defaulting to .jpg.
-    const rawExt = path.extname(new URL(url).pathname).toLowerCase();
-    const KNOWN = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
-    const ext = KNOWN.has(rawExt) ? rawExt : '.jpg';
-
-    const initFilename = `${this.sanitizeFilename(achievementId)}_${imageType}${ext}`;
-    let destPath = path.join(gameDir, initFilename);
-
     try {
-      // Retry up to 3 times on transient server errors (5xx) or 429 (rate limit).
-      // Other 4xx errors (403, 404) are terminal and thrown immediately.
-      const MAX_WGET_ATTEMPTS = 3;
-      const WGET_RETRY_BASE_MS = 2_000;
-      // image.xboxlive.com uses a legacy TLS certificate that fails verification
-      // in modern TLS stacks (both Node.js and wget). Browsers show an "insecure"
-      // warning but still serve the content. Scoped only to that host.
-      const skipCertCheck = url.includes('image.xboxlive.com');
-      const wgetBaseArgs = [
-        '-q', '-T', String(timeoutSecs ?? 60),
-        ...(skipCertCheck ? ['--no-check-certificate'] : []),
-        // Inject any extra HTTP headers (e.g. Authorization for Xbox Live CDN)
-        ...Object.entries(headers ?? {}).flatMap(([k, v]) => ['--header', `${k}: ${v}`]),
-      ];
-      let wgetErr: unknown;
-      for (let attempt = 1; attempt <= MAX_WGET_ATTEMPTS; attempt++) {
-        try {
-          await execFileAsync('wget', [...wgetBaseArgs, '-O', destPath, url]);
-          wgetErr = undefined;
-          break;
-        } catch (err) {
-          const msg = String(err);
-          const is5xx = /HTTP\/[\d.]+ 5\d\d/.test(msg);
-          const is429 = /HTTP\/[\d.]+ 429/.test(msg);
-          const isTimeout = msg.includes('download timed out') || msg.includes('timed out');
-          const isRetryable = is5xx || is429 || isTimeout;
-          if (!isRetryable || attempt === MAX_WGET_ATTEMPTS) {
-            wgetErr = err;
-            break;
-          }
-          // Clean up partial file before retry.
-          fs.rmSync(destPath, { force: true });
-          // Use longer backoff for 429 rate limits (3s base vs 2s).
-          const retryBase = is429 ? 3_000 : WGET_RETRY_BASE_MS;
-          logger.warn({ url, platform, gameId, imageType, attempt, err: msg }, `[wget] ${is429 ? 'Rate limited (429)' : isTimeout ? 'Timeout' : 'Server error (5xx)'} — retrying`);
-          await new Promise((r) => setTimeout(r, retryBase * 2 ** (attempt - 1)));
-        }
-      }
-      if (wgetErr) throw wgetErr;
-
-      if (!fs.existsSync(destPath) || fs.statSync(destPath).size === 0) {
-        logger.warn({ url, platform, gameId, imageType }, '[wget] Downloaded file is empty or missing');
-        fs.rmSync(destPath, { force: true });
-        // Fallback: retry without MS CDN size params if they were present.
-        const strippedUrl = this.stripMSCDNSizeParams(url);
-        if (strippedUrl !== url) {
-          logger.warn({ url, strippedUrl, platform, gameId, imageType }, '[wget] Retrying without MS CDN size params');
-          return this.downloadAndStoreViaWget(strippedUrl, platform, gameId, achievementId, imageType);
-        }
-        return undefined;
-      }
-
-      // Resize grid images to 600×900 — same standard as downloadAndStore.
-      if (imageType === 'grid') {
-        try {
-          const raw = await fs.promises.readFile(destPath);
-          const resized = await sharp(raw)
-            .resize(600, 900, { fit: 'cover', position: 'centre' })
-            .jpeg({ quality: 90 })
-            .toBuffer();
-          fs.rmSync(destPath, { force: true });
-          destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_${imageType}.jpg`);
-          await fs.promises.writeFile(destPath, resized);
-        } catch (resizeErr) {
-          logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, '[wget] Failed to resize grid image, keeping original');
-        }
-      }
-
-      // Resize hero images to 1920×620 JPEG.
-      if (imageType === 'hero') {
-        try {
-          const raw = await fs.promises.readFile(destPath);
-          const resized = await sharp(raw)
-            .resize(1920, 620, { fit: 'cover', position: 'centre' })
-            .jpeg({ quality: 90 })
-            .toBuffer();
-          fs.rmSync(destPath, { force: true });
-          destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_hero.jpg`);
-          await fs.promises.writeFile(destPath, resized);
-        } catch (resizeErr) {
-          logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, '[wget] Failed to resize hero image, keeping original');
-        }
-      }
-
-      // Resize game icon images to 64×64 JPEG.
-      if (imageType === 'icon' && achievementId === 'game') {
-        try {
-          const raw = await fs.promises.readFile(destPath);
-          const resized = await sharp(raw)
-            .resize(64, 64, { fit: 'cover', position: 'centre' })
-            .jpeg({ quality: 90 })
-            .toBuffer();
-          fs.rmSync(destPath, { force: true });
-          destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_icon.jpg`);
-          await fs.promises.writeFile(destPath, resized);
-        } catch (resizeErr) {
-          logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, '[wget] Failed to resize game icon, keeping original');
-        }
-      }
-
-      // Xbox achievement icons: center-crop to square then resize to 512×512 WebP.
-      // Modern Xbox icons are 1920×1080+ wide-canvas images (5-10 MB) with the
-      // icon centered; this extracts the useful part and encodes it as WebP
-      // (quality 85) which shrinks storage to ~15–30 KB vs ~100 KB for PNG.
-      if ((imageType === 'icon' || imageType === 'iconGray') && platform === 'xbox') {
-        try {
-          const raw = await fs.promises.readFile(destPath);
-          let pipeline = sharp(raw);
-          const meta = await pipeline.metadata();
-          const srcW = meta.width ?? 0;
-          const srcH = meta.height ?? 0;
-          const side = Math.min(srcW, srcH);
-          if (side > 0) {
-            pipeline = pipeline.extract({
-              left: Math.floor((srcW - side) / 2),
-              top: Math.floor((srcH - side) / 2),
-              width: side,
-              height: side,
-            });
-          }
-          const resized = await pipeline
-            .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 85 })
-            .toBuffer();
-          fs.rmSync(destPath, { force: true });
-          destPath = path.join(gameDir, `${this.sanitizeFilename(achievementId)}_${imageType}.webp`);
-          await fs.promises.writeFile(destPath, resized);
-        } catch (resizeErr) {
-          logger.warn({ url, platform, gameId, imageType, err: String(resizeErr) }, '[wget] Failed to crop/resize Xbox icon, keeping original');
-        }
-      }
-
-      const relativePath = this.getRelativePath(destPath);
-      logger.debug({ url, platform, gameId, imageType, relativePath }, '[wget] Image downloaded successfully');
-      return relativePath;
-    } catch (err) {
-      // Clean up partial file if wget failed.
-      fs.rmSync(destPath, { force: true });
-      logger.warn({ url, platform, gameId, imageType, err: String(err) }, '[wget] Download failed');
-      // Fallback: retry without MS CDN size params if they were present.
-      const strippedUrl = this.stripMSCDNSizeParams(url);
-      if (strippedUrl !== url) {
-        logger.warn({ url, strippedUrl, platform, gameId, imageType }, '[wget] Retrying without MS CDN size params');
-        return this.downloadAndStoreViaWget(strippedUrl, platform, gameId, achievementId, imageType);
-      }
+      return await this.downloadAndStore(
+        url,
+        platform,
+        gameId,
+        achievementId,
+        imageType,
+        headers,
+        (timeoutSecs ?? 60) * 1000,
+      );
+    } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Perform a single image HTTP request. Normal URLs use global fetch; the
+   * legacy image.xboxlive.com CDN host is fetched through node:https with
+   * certificate verification disabled for that host only.
+   */
+  private async requestImage(
+    url: string,
+    headers: Record<string, string>,
+    timeoutMs: number,
+  ): Promise<ImageDownloadResponse> {
+    if (this.shouldSkipTlsVerification(url)) {
+      return this.requestImageViaNodeHttps(url, headers, timeoutMs);
+    }
+
+    const response = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return {
+      ok: response.ok,
+      status: response.status,
+      statusText: response.statusText,
+      contentType: response.headers.get('content-type') ?? '',
+      getBody: async () => Buffer.from(await response.arrayBuffer()),
+    };
+  }
+
+  private shouldSkipTlsVerification(url: string): boolean {
+    try {
+      // image.xboxlive.com uses a legacy certificate that doesn't match its
+      // hostname (Xbox 360 achievement icons are served from here). Scoped to
+      // this exact host only.
+      return new URL(url).hostname.toLowerCase() === 'image.xboxlive.com';
+    } catch {
+      return false;
+    }
+  }
+
+  private async requestImageViaNodeHttps(
+    url: string,
+    headers: Record<string, string>,
+    timeoutMs: number,
+    redirectDepth = 0,
+  ): Promise<ImageDownloadResponse> {
+    const target = new URL(url);
+    const skipTlsVerify = target.protocol === 'https:' && this.shouldSkipTlsVerification(url);
+
+    return new Promise<ImageDownloadResponse>((resolve, reject) => {
+      const onResponse = (res: http.IncomingMessage) => {
+        const status = res.statusCode ?? 0;
+        const location = res.headers.location;
+        if (status >= 300 && status < 400 && location && redirectDepth < 5) {
+          res.resume();
+          const nextUrl = new URL(location, target).toString();
+          const nextHost = new URL(nextUrl).hostname.toLowerCase();
+          const nextHeaders = nextHost === target.hostname.toLowerCase()
+            ? headers
+            : Object.fromEntries(
+                Object.entries(headers).filter(([key]) => key.toLowerCase() !== 'authorization'),
+              );
+          resolve(this.requestImageViaNodeHttps(nextUrl, nextHeaders, timeoutMs, redirectDepth + 1));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer | string) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        res.on('end', () => {
+          const body = Buffer.concat(chunks);
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            statusText: res.statusMessage ?? '',
+            contentType: String(res.headers['content-type'] ?? ''),
+            getBody: async () => body,
+          });
+        });
+        res.on('error', reject);
+      };
+
+      const options = {
+        method: 'GET',
+        headers,
+        ...(skipTlsVerify ? { rejectUnauthorized: false } : {}),
+      };
+      const req = target.protocol === 'https:'
+        ? https.request(target, options, onResponse)
+        : http.request(target, options, onResponse);
+
+      req.setTimeout(timeoutMs, () => {
+        req.destroy(new Error(`Request timeout after ${timeoutMs}ms`));
+      });
+      req.on('error', reject);
+      req.end();
+    });
   }
 
   /**
@@ -493,9 +542,9 @@ export class ImageStorage {
     const isGameIcon = imageType === 'icon' && achievementId === 'game';
     if (isGameIcon) {
       try {
-        const meta = await sharp(buffer).metadata();
+        const meta = await (await getSharp())(buffer).metadata();
         if (!(meta.width === 64 && meta.height === 64 && meta.format === 'jpeg')) {
-          data = await sharp(buffer)
+          data = await (await getSharp())(buffer)
             .resize(64, 64, { fit: 'cover', position: 'centre' })
             .jpeg({ quality: 90 })
             .toBuffer();
@@ -509,7 +558,7 @@ export class ImageStorage {
 
     const filePath = path.join(
       gameDir,
-      `${this.sanitizeFilename(achievementId)}_${imageType}${ext}`,
+      this.getStoredFilename(platform, achievementId, imageType, ext),
     );
     await fs.promises.writeFile(filePath, data);
     return this.getRelativePath(filePath);
@@ -537,10 +586,69 @@ export class ImageStorage {
     return path.join(IMAGES_BASE_DIR, relativePath);
   }
 
+  private async fileExists(filePath: string): Promise<boolean> {
+    try {
+      await fs.promises.access(filePath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
-   * Check which standard game images (cover/grid, icon, hero) are already
-   * cached locally. Used by sync planning to determine how many games actually
-   * need a download before progress is reported.
+   * Async cache checks used by sync paths so large libraries do not block the
+   * event loop with synchronous directory reads.
+   */
+  async checkLocalFilesAsync(
+    platform: string,
+    gameId: string,
+    checks: Array<{ achievementId: string; imageType: ImageType }>,
+  ): Promise<Array<string | undefined>> {
+    const gameDir = path.join(IMAGES_BASE_DIR, platform, gameId);
+    let entries: string[];
+    try {
+      entries = await fs.promises.readdir(gameDir);
+    } catch {
+      return checks.map(() => undefined);
+    }
+
+    return checks.map(({ achievementId, imageType }) => {
+      const baseFilename = this.getCacheBaseFilename(platform, achievementId, imageType);
+      const match = entries.find((entry) => entry === baseFilename || entry.startsWith(`${baseFilename}.`));
+      return match ? this.getRelativePath(path.join(gameDir, match)) : undefined;
+    });
+  }
+
+  async checkLocalFileAsync(
+    platform: string,
+    gameId: string,
+    achievementId: string,
+    imageType: ImageType,
+  ): Promise<string | undefined> {
+    return (await this.checkLocalFilesAsync(platform, gameId, [{ achievementId, imageType }]))[0];
+  }
+
+  async checkCachedGameImagesAsync(
+    platform: string,
+    gameId: string,
+  ): Promise<{ capsuleImagePath?: string; iconImagePath?: string; heroImagePath?: string }> {
+    const [grid, header, capsule, icon, hero] = await this.checkLocalFilesAsync(platform, gameId, [
+      { achievementId: 'game', imageType: 'grid' },
+      { achievementId: 'game', imageType: 'header' },
+      { achievementId: 'game', imageType: 'capsule' },
+      { achievementId: 'game', imageType: 'icon' },
+      { achievementId: 'game', imageType: 'hero' },
+    ]);
+
+    return {
+      capsuleImagePath: grid ?? header ?? capsule,
+      iconImagePath: icon,
+      heroImagePath: hero,
+    };
+  }
+
+  /** Check which standard game images (cover/grid, icon, hero) are already
+   * cached locally. Synchronous variant retained for callers outside sync.
    */
   checkCachedGameImages(
     platform: string,
@@ -583,7 +691,7 @@ export class ImageStorage {
     }
 
     return checks.map(({ achievementId, imageType }) => {
-      const baseFilename = `${this.sanitizeFilename(achievementId)}_${imageType}`;
+      const baseFilename = this.getCacheBaseFilename(platform, achievementId, imageType);
       const match = entries.find((entry) => entry === baseFilename || entry.startsWith(`${baseFilename}.`));
       return match ? this.getRelativePath(path.join(gameDir, match)) : undefined;
     });

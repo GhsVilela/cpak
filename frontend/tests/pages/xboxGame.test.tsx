@@ -6,7 +6,7 @@ const { apiGetMock } = vi.hoisted(() => ({ apiGetMock: vi.fn() }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=profile-1'),
+  useSearchParams: () => new URLSearchParams('id=title-123&profileId=profile-1'),
   usePathname: () => '/xbox/game/title-123',
 }));
 
@@ -89,9 +89,9 @@ describe('Xbox Game detail page — app/xbox/game/[id]/page.tsx (T021)', () => {
   const renderPage = async () => {
     const { default: XboxGamePage } = await import(
       // @ts-ignore
-      '../../app/xbox/game/[id]/page'
+      '../../app/xbox/game/page'
     );
-    render(<XboxGamePage params={Promise.resolve({ id: 'title-123' })} />);
+    render(<XboxGamePage />);
   };
 
   it('renders without crashing', async () => {
@@ -366,5 +366,31 @@ describe('Xbox Game detail page — app/xbox/game/[id]/page.tsx (T021)', () => {
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
     });
     scrollToSpy.mockRestore();
+  });
+
+  it('shows an unlocked checkmark for unlocked achievements without an icon', async () => {
+    apiGetMock.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve(baseGame);
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'u1', achievementId: 'U1', name: 'Unlocked Without Icon', unlockedAt: '2026-01-01T00:00:00Z' },
+          { _id: 'l1', achievementId: 'L1', name: 'Locked Without Icon' },
+        ]);
+      }
+      return Promise.resolve(null);
+    });
+
+    await renderPage();
+    await waitFor(() => {
+      expect(screen.getByText('Unlocked Without Icon')).toBeInTheDocument();
+    });
+    const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
+    const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).toContain('text-ink-subtle');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).not.toContain('emerald');
+    expect(lockedCard?.querySelector('[data-icon="locked"]')?.getAttribute('class')).toContain('text-ink-subtle');
   });
 });

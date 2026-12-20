@@ -3,8 +3,10 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
 import ProfileSyncControls from '../../components/ProfileSyncControls';
 import SchedulerSettings from '../../components/SchedulerSettings';
+import DesktopSettings from '../../components/DesktopSettings';
 import Toast from '../../components/Toast';
 import BackupProgressModal from '../../components/BackupProgressModal';
 import RestoreProgressModal from '../../components/RestoreProgressModal';
@@ -51,12 +53,13 @@ interface ConfiguredState {
   steamgrid_api_key?: boolean;
   igdb_client_secret?: boolean;
   xbox_client_secret?: boolean;
+  xbox_redirect_uri?: boolean;
 }
 
 const platformColors = {
   steam: 'var(--steam-accent)',
-  xbox: '#107c10',
-  playstation: '#003791',
+  xbox: 'var(--xbox-accent)',
+  playstation: 'var(--playstation-accent)',
 };
 
 const platformNames = {
@@ -113,6 +116,8 @@ export default function SettingsPage() {
   // Sync status tracking (check if any sync is in progress)
   const [anySyncInProgress, setAnySyncInProgress] = useState(false);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
+  const syncRequestInFlight = useRef(false);
+  const syncPollRef = useRef<NodeJS.Timeout | null>(null);
   const [profileSyncStatus, setProfileSyncStatus] = useState<Record<string, boolean>>({});
   
   // Track last notified job IDs to prevent duplicate toasts (using refs for immediate updates)
@@ -152,8 +157,9 @@ export default function SettingsPage() {
       if (restorePollInterval) {
         clearInterval(restorePollInterval);
       }
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+      if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
       }
     };
   }, []);
@@ -202,9 +208,9 @@ export default function SettingsPage() {
       const configuredObj: ConfiguredState = {};
       
       allSettings.forEach((setting) => {
+        configuredObj[setting.key as keyof ConfiguredState] = true;
         if (setting.isSecret) {
           // For secrets, don't populate value, just mark as configured
-          configuredObj[setting.key as keyof ConfiguredState] = true;
           settingsObj[setting.key as keyof SettingsState] = '';
         } else {
           settingsObj[setting.key as keyof SettingsState] = setting.value;
@@ -251,7 +257,7 @@ export default function SettingsPage() {
 
   const handleXboxSettingsSave = async () => {
     try {
-      const updates: Promise<{ message: string }>[] = [];
+      const updates: Promise<unknown>[] = [];
 
       if (settings.xbox_client_id && settings.xbox_client_id.trim() !== '') {
         updates.push(apiClient.updateSetting('xbox_client_id', settings.xbox_client_id, 'auth'));
@@ -261,6 +267,8 @@ export default function SettingsPage() {
       }
       if (settings.xbox_redirect_uri && settings.xbox_redirect_uri.trim() !== '') {
         updates.push(apiClient.updateSetting('xbox_redirect_uri', settings.xbox_redirect_uri, 'auth'));
+      } else if (configured.xbox_redirect_uri) {
+        updates.push(apiClient.deleteSetting('xbox_redirect_uri'));
       }
 
       if (updates.length === 0) {
@@ -273,6 +281,28 @@ export default function SettingsPage() {
       await loadSettings();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save Xbox settings', 'error');
+    }
+  };
+
+  const handleRemoveXboxSetting = async (key: 'xbox_client_secret' | 'xbox_redirect_uri') => {
+    try {
+      await apiClient.deleteSetting(key);
+      if (key === 'xbox_client_secret') {
+        setShowXboxClientSecret(false);
+      }
+      setSettings((prev) => ({ ...prev, [key]: '' }));
+      setConfigured((prev) => ({ ...prev, [key]: false }));
+      showToast(
+        key === 'xbox_client_secret'
+          ? 'Xbox client secret removed'
+          : 'Xbox redirect URI removed',
+        'success',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to remove Xbox setting',
+        'error',
+      );
     }
   };
 
@@ -315,7 +345,7 @@ export default function SettingsPage() {
       
       // Check sync status for each profile
       for (const profile of profiles) {
-        const response = await fetch(`/api/sync/status?profileId=${profile._id}`);
+        const response = await fetchWithTimeout(`/api/sync/status?profileId=${profile._id}`, {}, 8000);
         if (response.ok) {
           const data = await response.json();
           const isProfileSyncing = !!data.current;
@@ -332,11 +362,15 @@ export default function SettingsPage() {
       setProfileSyncStatus(profileSyncMap);
       setAnySyncInProgress(hasActiveSync);
       
-      // Start polling if sync found, stop if not (let startSyncPolling handle existing intervals)
+      // Start polling if sync found, stop if not. Use the ref so stale
+      // render closures cannot spawn duplicate intervals.
       if (hasActiveSync) {
-        startSyncPolling();
-      } else if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+        if (!syncPollRef.current) {
+          startSyncPolling();
+        }
+      } else if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
         setSyncPollInterval(null);
       }
     } catch (err) {
@@ -346,14 +380,22 @@ export default function SettingsPage() {
   
   // Start polling for sync status
   const startSyncPolling = () => {
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
     }
     
     const interval = setInterval(async () => {
-      await checkAnySyncInProgress();
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        await checkAnySyncInProgress();
+      } finally {
+        syncRequestInFlight.current = false;
+      }
     }, 2000); // Poll every 2 seconds
     
+    syncPollRef.current = interval;
     setSyncPollInterval(interval);
   };
 
@@ -959,6 +1001,9 @@ export default function SettingsPage() {
 
       {/* Settings Components */}
       <div className="space-y-6 mb-6">
+        {/* Desktop App Settings */}
+        <DesktopSettings onNotify={showToast} />
+
         {/* Scheduler Settings */}
         <SchedulerSettings
           values={{
@@ -985,8 +1030,8 @@ export default function SettingsPage() {
           </a>
         </div>
         <p className="text-[13px] leading-relaxed text-ink-muted mb-4">
-          Configure your Azure app registration credentials to enable Xbox sign-in.
-          You will need a free Azure account and an app registered at{' '}
+          Configure your Entra app registration to enable Xbox sign-in.
+          You need a free Azure account and an app registered at{' '}
           <a
             href="https://entra.microsoft.com"
             target="_blank"
@@ -994,17 +1039,29 @@ export default function SettingsPage() {
             className="text-[var(--xbox-accent)] hover:underline"
           >
             entra.microsoft.com
-          </a>
-          . See the <a href="/xbox-guide" className="text-[var(--xbox-accent)] hover:underline">Setup Guide</a> for step-by-step instructions.
+          </a>.
         </p>
+
+        <div className="mb-4 space-y-1 rounded-xl border border-white/[0.06] bg-white/[0.022] p-3.5 text-xs text-ink-muted">
+          <p>
+            <strong className="text-ink">Device-code sign-in:</strong> only the Client ID is required. Enable
+            <strong className="text-ink"> Allow public client flows</strong> in the app registration. No secret or redirect URI is needed.
+          </p>
+          <p>
+            <strong className="text-ink">Redirect flow:</strong> fill in the Client Secret and Redirect URI.
+            The setup page automatically prefers the redirect flow when both are configured. Remove both
+            to use device-code sign-in with only the Client ID.
+          </p>
+        </div>
 
         <div className="space-y-4">
           {/* Client ID */}
           <div>
-            <label className="field-label">
+            <label htmlFor="xbox-client-id" className="field-label">
               Application (Client) ID
             </label>
             <input
+              id="xbox-client-id"
               type="text"
               value={settings.xbox_client_id || ''}
               onChange={(e) => handleSettingChange('xbox_client_id', e.target.value)}
@@ -1015,11 +1072,24 @@ export default function SettingsPage() {
 
           {/* Client Secret */}
           <div>
-            <label className="field-label">
-              Client Secret
-            </label>
+            <div className="mb-[0.45rem] flex items-center justify-between gap-3">
+              <label htmlFor="xbox-client-secret" className="field-label !mb-0">
+                Client Secret
+              </label>
+              {configured.xbox_client_secret && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveXboxSetting('xbox_client_secret')}
+                  aria-label="Remove Xbox client secret"
+                  className="text-xs font-medium text-rose-300 transition hover:text-rose-200"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
             <div className="relative">
               <input
+                id="xbox-client-secret"
                 type={showXboxClientSecret ? 'text' : 'password'}
                 value={settings.xbox_client_secret || ''}
                 onChange={(e) => handleSettingChange('xbox_client_secret', e.target.value)}
@@ -1057,16 +1127,29 @@ export default function SettingsPage() {
               </div>
             </div>
             <p className="field-hint">
-              Stored encrypted. Leave blank to keep existing secret.
+              Optional for device-code sign-in. Required for the redirect flow. Stored encrypted; leave blank to keep the existing secret, or use Remove to delete it.
             </p>
           </div>
 
           {/* Redirect URI */}
           <div>
-            <label className="field-label">
-              Redirect URI
-            </label>
+            <div className="mb-[0.45rem] flex items-center justify-between gap-3">
+              <label htmlFor="xbox-redirect-uri" className="field-label !mb-0">
+                Redirect URI
+              </label>
+              {configured.xbox_redirect_uri && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveXboxSetting('xbox_redirect_uri')}
+                  aria-label="Remove Xbox redirect URI"
+                  className="text-xs font-medium text-rose-300 transition hover:text-rose-200"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
             <input
+              id="xbox-redirect-uri"
               type="text"
               value={settings.xbox_redirect_uri || ''}
               onChange={(e) => handleSettingChange('xbox_redirect_uri', e.target.value)}
@@ -1074,7 +1157,8 @@ export default function SettingsPage() {
               className="field"
             />
             <p className="field-hint">
-              Must match the redirect URI registered in your Azure app.
+              Only needed for the redirect flow. It must exactly match the redirect URI registered in your Entra app.
+              Clear the field and save, or use Remove, to delete the stored redirect URI and use device-code sign-in.
               For local use: <code className="break-all rounded bg-white/[0.035] px-1 py-0.5 [overflow-wrap:anywhere]">http://localhost:8000/api/auth/xbox/callback</code>
             </p>
           </div>
@@ -1298,7 +1382,6 @@ export default function SettingsPage() {
                     <span
                       className="px-3 py-1 rounded-full text-sm font-semibold whitespace-nowrap"
                       style={{
-                        backgroundColor: `${platformColors[profile.platform]}20`,
                         color: platformColors[profile.platform],
                         border: `1px solid ${platformColors[profile.platform]}`,
                       }}
@@ -1326,7 +1409,7 @@ export default function SettingsPage() {
                 
                 <div className="flex gap-2 flex-shrink-0 sm:self-start">
                   <button
-                    onClick={() => router.push(`/settings/edit/${profile._id}`)}
+                    onClick={() => router.push(`/settings/edit?id=${encodeURIComponent(profile._id)}`)}
                     disabled={!!backupStatus?.current || !!restoreStatus?.current || !!profileSyncStatus[profile._id]}
                     className="btn btn-secondary btn-sm"
                     title={backupStatus?.current || restoreStatus?.current ? 'Cannot edit profile during backup/restore operations' : profileSyncStatus[profile._id] ? 'Cannot edit profile during sync' : ''}

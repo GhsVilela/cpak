@@ -10,8 +10,25 @@ import {
   EyeOffIcon,
   PlatformMark,
 } from '../../components/icons';
+import PlayStationNpssoHelp from '../../components/PlayStationNpssoHelp';
 
 type Platform = 'steam' | 'xbox' | 'playstation';
+type XboxAuthMode = 'none' | 'device_code' | 'auth_code';
+type PendingAuthProvider = 'steam' | 'xbox';
+
+interface PendingProviderAuth {
+  provider: PendingAuthProvider;
+  state: string;
+  url: string;
+}
+
+interface XboxDeviceFlow {
+  flowId: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+}
 
 const VALID_PLATFORMS: Platform[] = ['steam', 'xbox', 'playstation'];
 
@@ -25,9 +42,14 @@ function SetupPageContent() {
   // Platform selector
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>(initialPlatform);
 
+  const steamIdFromUrl = searchParams.get('steamId') ?? '';
+  const steamSignedIn = searchParams.get('steamSignedIn') === '1';
+  const steamAuthError = searchParams.get('steamError');
+
   // Steam form state
   const [steamApiKey, setSteamApiKey] = useState('');
-  const [steamId, setSteamId] = useState('');
+  const [steamId, setSteamId] = useState(steamIdFromUrl);
+  const [steamAuthLoading, setSteamAuthLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showSteamApiKey, setShowSteamApiKey] = useState(false);
@@ -37,7 +59,11 @@ function SetupPageContent() {
   const [showNpssoToken, setShowNpssoToken] = useState(false);
 
   // Xbox OAuth config check
-  const [xboxConfigured, setXboxConfigured] = useState<boolean | null>(null);
+  const [xboxAuthMode, setXboxAuthMode] = useState<XboxAuthMode>('none');
+  const [xboxConfigLoaded, setXboxConfigLoaded] = useState(false);
+  const [xboxDevice, setXboxDevice] = useState<XboxDeviceFlow | null>(null);
+  const [xboxStatus, setXboxStatus] = useState('');
+  const [pendingAuth, setPendingAuth] = useState<PendingProviderAuth | null>(null);
 
   useEffect(() => {
     apiClient.getAllSettings().then(({ settings }) => {
@@ -45,9 +71,147 @@ function SetupPageContent() {
       const hasClientId = !!(map['xbox_client_id']?.value);
       const hasSecret = !!(map['xbox_client_secret']); // secret: present = configured
       const hasRedirectUri = !!(map['xbox_redirect_uri']?.value);
-      setXboxConfigured(hasClientId && hasSecret && hasRedirectUri);
-    }).catch(() => setXboxConfigured(false));
+
+      if (!hasClientId) {
+        setXboxAuthMode('none');
+      } else if (hasSecret && hasRedirectUri) {
+        setXboxAuthMode('auth_code');
+      } else {
+        setXboxAuthMode('device_code');
+      }
+      setXboxConfigLoaded(true);
+    }).catch(() => {
+      setXboxAuthMode('none');
+      setXboxConfigLoaded(true);
+    });
   }, []);
+
+  useEffect(() => {
+    if (!xboxDevice) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const result = await apiClient.get<{
+          status: string;
+          profileId?: string;
+          error?: string;
+          retryAfter?: number;
+        }>(`/auth/xbox/device/poll?flowId=${encodeURIComponent(xboxDevice.flowId)}`);
+
+        if (cancelled) return;
+
+        if (result.status === 'complete' && result.profileId) {
+          setXboxDevice(null);
+          router.push(`/xbox?profileId=${result.profileId}`);
+          return;
+        }
+
+        if (result.status === 'pending' || result.status === 'slow_down') {
+          setXboxStatus('Waiting for Microsoft approval...');
+          const retryAfter = result.retryAfter ?? xboxDevice.interval ?? 5;
+          timer = setTimeout(poll, retryAfter * 1000);
+          return;
+        }
+
+        setXboxDevice(null);
+        setError(result.error || 'Xbox sign-in expired. Please start again.');
+      } catch (err) {
+        if (cancelled) return;
+        setXboxDevice(null);
+        setError(err instanceof Error ? err.message : 'Xbox sign-in failed.');
+      }
+    };
+
+    void poll();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [xboxDevice, router]);
+
+  useEffect(() => {
+    if (!pendingAuth) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const result = await apiClient.get<{
+          status: string;
+          steamId?: string;
+          profileId?: string;
+          error?: string;
+        }>(`/auth/${pendingAuth.provider}/status?state=${encodeURIComponent(pendingAuth.state)}`);
+
+        if (cancelled) return;
+
+        if (result.status === 'complete') {
+          if (pendingAuth.provider === 'steam' && result.steamId) {
+            setSteamId(result.steamId);
+            setSteamAuthLoading(false);
+          } else if (pendingAuth.provider === 'xbox' && result.profileId) {
+            setLoading(false);
+            setPendingAuth(null);
+            router.push(`/xbox?profileId=${result.profileId}`);
+            return;
+          }
+          setPendingAuth(null);
+          return;
+        }
+
+        if (result.status === 'pending') {
+          timer = setTimeout(poll, 1500);
+          return;
+        }
+
+        setPendingAuth(null);
+        setSteamAuthLoading(false);
+        setLoading(false);
+        setError(result.error || 'Sign-in expired. Please try again.');
+      } catch (err) {
+        if (cancelled) return;
+        setPendingAuth(null);
+        setSteamAuthLoading(false);
+        setLoading(false);
+        setError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      }
+    };
+
+    void poll();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [pendingAuth, router]);
+
+  const cancelPendingAuth = () => {
+    setPendingAuth(null);
+    setSteamAuthLoading(false);
+    setLoading(false);
+    setError('');
+  };
+
+  const handleSteamSignIn = async () => {
+    setSteamAuthLoading(true);
+    setError('');
+
+    try {
+      const response = await apiClient.get<{ url: string; state: string }>(
+        `/auth/steam/start?redirectTo=${encodeURIComponent('/setup?platform=steam')}`,
+      );
+      window.open(response.url, '_blank', 'noopener,noreferrer');
+      setPendingAuth({ provider: 'steam', state: response.state, url: response.url });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start Steam sign-in');
+      setSteamAuthLoading(false);
+    }
+  };
 
   const handleSteamSetup = async () => {
     if (!steamApiKey || !steamId) {
@@ -125,17 +289,22 @@ function SetupPageContent() {
   const handleXboxSignIn = async () => {
     setLoading(true);
     setError('');
+    setXboxStatus('');
+
     try {
-      const response = await apiClient.get<{ url: string }>('/auth/xbox/url?redirectTo=/xbox');
-      window.location.href = response.url;
-    } catch (err: any) {
-      if (err?.status === 400 || err?.message?.includes('not configured')) {
-        setError(
-          'Xbox OAuth is not configured. Please go to Settings and enter your Xbox Client ID, Client Secret, and Redirect URI.',
-        );
+      if (xboxAuthMode === 'device_code') {
+        const flow = await apiClient.post<XboxDeviceFlow>('/auth/xbox/device/start');
+        setXboxDevice(flow);
+        setXboxStatus('Waiting for Microsoft approval...');
+      } else if (xboxAuthMode === 'auth_code') {
+        const response = await apiClient.get<{ url: string; state: string }>('/auth/xbox/url?redirectTo=/xbox');
+        window.open(response.url, '_blank', 'noopener,noreferrer');
+        setPendingAuth({ provider: 'xbox', state: response.state, url: response.url });
       } else {
-        setError(err instanceof Error ? err.message : 'Failed to start Xbox authentication');
+        setError('Xbox OAuth is not configured. Add a Client ID in Settings → Xbox OAuth Settings.');
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start Xbox authentication');
     } finally {
       setLoading(false);
     }
@@ -162,7 +331,7 @@ function SetupPageContent() {
         <p className="eyebrow mb-1 text-[#b7c4da]">New connection</p>
         <h1 className="page-title">Add Account</h1>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-muted">
-          Choose a platform and connect your profile. Your data stays local to this cpak instance.
+          Choose a platform and connect your profile.
         </p>
       </header>
 
@@ -230,6 +399,60 @@ function SetupPageContent() {
         {/* Steam Form */}
         {selectedPlatform === 'steam' && (
           <div className="space-y-5">
+            <div className="panel space-y-3 p-4">
+              <p className="text-[13px] leading-relaxed text-ink-muted">
+                Sign in through Steam to fill in your Steam ID automatically.
+              </p>
+              <button
+                type="button"
+                onClick={handleSteamSignIn}
+                disabled={steamAuthLoading}
+                className="btn btn-primary w-full"
+              >
+                {pendingAuth?.provider === 'steam'
+                  ? 'Waiting for Steam sign-in...'
+                  : steamAuthLoading
+                    ? 'Starting Steam sign-in...'
+                    : 'Sign in through Steam'}
+              </button>
+
+              {pendingAuth?.provider === 'steam' && (
+                <div className="space-y-2 border-t border-white/[0.06] pt-3">
+                  <p className="text-xs leading-relaxed text-ink-subtle">
+                    Complete the sign-in in the browser tab we opened. This window will update automatically.
+                  </p>
+                  <a
+                    href={pendingAuth.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-center text-xs font-medium text-page-accent hover:underline"
+                  >
+                    Open Steam again
+                  </a>
+                  <button
+                    type="button"
+                    onClick={cancelPendingAuth}
+                    className="btn btn-secondary w-full"
+                  >
+                    Cancel sign-in
+                  </button>
+                </div>
+              )}
+
+              <p className="text-xs leading-relaxed text-ink-subtle">
+                Steam sign-in only provides your Steam ID. A Steam Web API key is still needed for achievements.
+              </p>
+            </div>
+
+            {steamSignedIn && (
+              <div className="notice notice-accent">
+                Steam sign-in successful. Your Steam ID has been filled in below.
+              </div>
+            )}
+            {steamAuthError && (
+              <div role="alert" className="notice notice-danger">{steamAuthError}</div>
+            )}
+
             <div>
               <label htmlFor="steam-id" className="field-label">Steam ID</label>
               <input
@@ -306,7 +529,11 @@ function SetupPageContent() {
 
             {error && <div role="alert" className="notice notice-danger">{error}</div>}
 
-            <button onClick={handleSteamSetup} disabled={loading} className="btn btn-primary btn-lg w-full">
+            <button
+              onClick={handleSteamSetup}
+              disabled={loading || !steamId.trim() || !steamApiKey.trim()}
+              className="btn btn-primary btn-lg w-full"
+            >
               {loading ? 'Setting up...' : 'Setup Steam Profile'}
             </button>
           </div>
@@ -323,15 +550,17 @@ function SetupPageContent() {
             <div className="notice">
               <div className="min-w-0 space-y-2">
                 <p>
-                  <strong className="text-ink">Before you connect:</strong> Xbox integration requires an Azure AD application.
+                  <strong className="text-ink">Before you connect:</strong>{' '}
+                  {xboxAuthMode === 'device_code'
+                    ? 'device-code sign-in only needs an Entra public-client ID. No client secret or redirect URI is required.'
+                    : 'the redirect flow requires an Entra app registration.'}
                 </p>
                 <p>
-                  Make sure you have configured your <strong className="text-ink">Client ID</strong>,{' '}
-                  <strong className="text-ink">Client Secret</strong>, and <strong className="text-ink">Redirect URI</strong> in{' '}
+                  Configure this in{' '}
                   <a href="/settings" className="font-medium text-page-accent hover:underline">
                     Settings → Xbox OAuth Settings
                   </a>
-                  .
+                  . A Client ID is always required; the secret and redirect URI are only used for the redirect flow.
                 </p>
               </div>
             </div>
@@ -354,25 +583,83 @@ function SetupPageContent() {
 
             {error && <div role="alert" className="notice notice-danger">{error}</div>}
 
-            {xboxConfigured === false && (
+            {xboxConfigLoaded && xboxAuthMode === 'none' && (
               <div className="notice notice-warning">
                 <div className="min-w-0">
                   Xbox OAuth is not configured. Please go to{' '}
                   <a href="/settings" className="font-medium underline">Settings → Xbox OAuth Settings</a>{' '}
-                  and enter your <strong className="text-ink">Client ID</strong>, <strong className="text-ink">Client Secret</strong>, and{' '}
-                  <strong className="text-ink">Redirect URI</strong> before signing in.
+                  and enter a <strong className="text-ink">Client ID</strong> before signing in. Device-code
+                  sign-in does not need a client secret or redirect URI.
                 </div>
               </div>
             )}
 
-            <button
-              onClick={handleXboxSignIn}
-              disabled={loading || xboxConfigured !== true}
-              title={xboxConfigured !== true ? 'Configure Xbox OAuth settings first' : undefined}
-              className="btn btn-primary btn-lg w-full"
-            >
-              {loading ? 'Redirecting...' : 'Sign in with Xbox'}
-            </button>
+            {xboxDevice && (
+              <div className="panel space-y-3 p-5">
+                <p className="text-sm leading-relaxed text-ink-muted">
+                  Enter this code at{' '}
+                  <a
+                    href={xboxDevice.verificationUri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-page-accent hover:underline"
+                  >
+                    {xboxDevice.verificationUri.replace(/^https?:\/\//, '')}
+                  </a>{' '}
+                  using your Microsoft account:
+                </p>
+                <div className="text-center font-mono text-3xl font-bold tracking-[0.25em] text-ink">
+                  {xboxDevice.userCode}
+                </div>
+                <p className="text-center text-xs text-ink-subtle">{xboxStatus}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setXboxDevice(null);
+                    setXboxStatus('');
+                  }}
+                  className="btn btn-secondary w-full"
+                >
+                  Cancel sign-in
+                </button>
+              </div>
+            )}
+
+            {pendingAuth?.provider === 'xbox' && (
+              <div className="panel space-y-2 p-4">
+                <p className="text-sm leading-relaxed text-ink-muted">
+                  Complete the sign-in in the browser tab we opened. This window will update automatically.
+                </p>
+                <a
+                  href={pendingAuth.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block text-center text-xs font-medium text-page-accent hover:underline"
+                >
+                  Open Microsoft sign-in again
+                </a>
+                <button
+                  type="button"
+                  onClick={cancelPendingAuth}
+                  className="btn btn-secondary w-full"
+                >
+                  Cancel sign-in
+                </button>
+              </div>
+            )}
+
+            {!xboxDevice && pendingAuth?.provider !== 'xbox' && (
+              <button
+                onClick={handleXboxSignIn}
+                disabled={loading || !xboxConfigLoaded || xboxAuthMode === 'none'}
+                title={xboxAuthMode === 'none' ? 'Configure Xbox OAuth settings first' : undefined}
+                className="btn btn-primary btn-lg w-full"
+              >
+                {loading
+                  ? (xboxAuthMode === 'device_code' ? 'Starting sign-in...' : 'Redirecting...')
+                  : (xboxAuthMode === 'device_code' ? 'Sign in with Xbox (code)' : 'Sign in with Xbox')}
+              </button>
+            )}
           </div>
         )}
 
@@ -405,19 +692,7 @@ function SetupPageContent() {
               </div>
             </div>
 
-            <div className="notice">
-              <div className="min-w-0 space-y-2">
-                <p className="font-semibold text-ink">How to get your NPSSO token:</p>
-                <ol className="list-inside list-decimal space-y-1.5">
-                  <li>Sign in to <a href="https://store.playstation.com" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">store.playstation.com</a></li>
-                  <li>Visit <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">ca.account.sony.com/api/v1/ssocookie</a></li>
-                  <li>Copy the <code className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-ink">npsso</code> value from the JSON response</li>
-                </ol>
-                <p className="pt-1 text-[11px] leading-relaxed text-ink-subtle">
-                  The NPSSO token expires in ~24 hours but will be exchanged for a longer-lived OAuth token (~60 days) during setup.
-                </p>
-              </div>
-            </div>
+            <PlayStationNpssoHelp onError={setError} />
 
             <div className="notice notice-warning">
               <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />

@@ -53,10 +53,10 @@ export default function GameHeroCard({ game, onEdit, onHide, onActions }: GameHe
   const colors = platformColors(game.platform);
 
   const handleClick = () => {
-    const params = new URLSearchParams({ profileId: game.profileId });
+    const params = new URLSearchParams({ id: game.gameId, profileId: game.profileId });
     const returnTo = getCurrentListReturnTo(game.platform);
     if (returnTo) params.set('returnTo', returnTo);
-    router.push(`/${game.platform}/game/${game.gameId}?${params.toString()}`);
+    router.push(`/${game.platform}/game?${params.toString()}`);
   };
 
   const renderProgressLabel = () => {
@@ -117,6 +117,7 @@ export default function GameHeroCard({ game, onEdit, onHide, onActions }: GameHe
           alt={displayTitle}
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
           loading="lazy"
+          decoding="async"
         />
       ) : (
         <div

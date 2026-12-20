@@ -20,14 +20,14 @@ async function tileBoxes(page: import('@playwright/test').Page): Promise<TileBox
 }
 
 test.describe('mobile-first responsive layout', () => {
-  test('phone grid uses 3 square columns; desktop grid uses 6 square columns', async ({ page }) => {
+  test('phone grid uses 3 portrait columns; desktop grid uses 6 portrait columns', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/steam/?profileId=steam-1');
     await expect(page.locator('[data-testid="game-grid"] > div')).toHaveCount(7);
     const mobileTiles = await tileBoxes(page);
     expect(mobileTiles).toHaveLength(7);
     for (const tile of mobileTiles) {
-      expect(Math.abs(tile.width - tile.height)).toBeLessThan(1.5);
+      expect(Math.abs(tile.height - tile.width * 1.5)).toBeLessThan(2);
     }
     expect(mobileTiles[0].y).toBeCloseTo(mobileTiles[1].y, 0);
     expect(mobileTiles[1].y).toBeCloseTo(mobileTiles[2].y, 0);
@@ -41,7 +41,7 @@ test.describe('mobile-first responsive layout', () => {
     const desktopTiles = await tileBoxes(page);
     expect(desktopTiles).toHaveLength(7);
     for (const tile of desktopTiles) {
-      expect(Math.abs(tile.width - tile.height)).toBeLessThan(1.5);
+      expect(Math.abs(tile.height - tile.width * 1.5)).toBeLessThan(2);
     }
     for (let i = 1; i < 6; i += 1) {
       expect(desktopTiles[i].y).toBeCloseTo(desktopTiles[0].y, 0);
@@ -95,10 +95,10 @@ test.describe('mobile-first responsive layout', () => {
       '/setup/?platform=xbox',
       '/setup/?platform=playstation',
       '/xbox-guide/',
-      '/settings/edit/steam-1',
-      '/settings/edit/ps-1',
-      '/steam/game/1001?profileId=steam-1',
-      '/playstation/game/3001?profileId=ps-1',
+      '/settings/edit?id=steam-1',
+      '/settings/edit?id=ps-1',
+      '/steam/game?id=1001&profileId=steam-1',
+      '/playstation/game?id=3001&profileId=ps-1',
     ];
 
     for (const route of routes) {

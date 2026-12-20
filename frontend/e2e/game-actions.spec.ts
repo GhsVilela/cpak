@@ -13,7 +13,7 @@ test.describe('game library interactions', () => {
     await page.goto('/steam/?profileId=steam-1');
     await tileFor(page, 'Hollow Knight').locator('h3').click();
 
-    await expect(page).toHaveURL(/\/steam\/game\/1001\/?\?profileId=steam-1&returnTo=/);
+    await expect(page).toHaveURL(/\/steam\/game\/?\?id=1001&profileId=steam-1&returnTo=/);
     await expect(page).toHaveURL(/returnTo=%2Fsteam%2F%3FprofileId%3Dsteam-1/);
     await expect(page.getByRole('heading', { name: 'Hollow Knight', level: 1 })).toBeVisible();
 
