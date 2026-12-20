@@ -197,7 +197,7 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install Android SDK packages
-        run: sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+        run: sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Install mobile dependencies
         working-directory: mobile
