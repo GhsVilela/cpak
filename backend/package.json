@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@types/archiver": "^8.0.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "@types/sql.js": "^1.16.1",
     "@types/unzipper": "^0.10.11",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
