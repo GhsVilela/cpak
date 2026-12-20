@@ -274,7 +274,7 @@ export function UnlockedCheckIcon(props: IconProps) {
       <circle cx="12" cy="12" r="9" fill="currentColor" />
       <path
         d="m8 12.4 2.7 2.7 5.4-5.8"
-        stroke="#07130d"
+        stroke="var(--bg)"
         strokeWidth="2.2"
         strokeLinecap="round"
         strokeLinejoin="round"

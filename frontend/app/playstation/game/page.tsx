@@ -133,7 +133,7 @@ function TrophyCard({ trophy, locked = false }: { trophy: Achievement; locked?: 
         ) : locked ? (
           <LockIcon className="h-5 w-5 text-ink-subtle" />
         ) : (
-          <UnlockedCheckIcon className="h-7 w-7 text-emerald-400" />
+          <UnlockedCheckIcon className="h-7 w-7 text-ink-subtle" />
         )
       }
       title={displayName}

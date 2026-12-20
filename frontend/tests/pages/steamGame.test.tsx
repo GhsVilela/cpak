@@ -281,8 +281,9 @@ describe('Steam Game detail page — app/steam/game/[id]/page.tsx', () => {
     const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
     const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
     expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
-    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).toContain('text-emerald-400');
-    expect(lockedCard?.querySelector('[data-icon="locked"]')).not.toBeNull();
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).toContain('text-ink-subtle');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).not.toContain('emerald');
+    expect(lockedCard?.querySelector('[data-icon="locked"]')?.getAttribute('class')).toContain('text-ink-subtle');
   });
 
   it('scrolls to the top when the page opens', async () => {
