@@ -1,15 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as fs from 'fs';
-import { PassThrough } from 'stream';
 import sharp from 'sharp';
 import { ImageStorage } from '../../../src/utils/imageStorage.js';
-
-const { httpsRequestMock } = vi.hoisted(() => ({ httpsRequestMock: vi.fn() }));
-
-vi.mock('https', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('https')>();
-  return { ...actual, request: httpsRequestMock };
-});
 
 // Mock sharp
 vi.mock('sharp', () => {
@@ -75,7 +67,6 @@ describe('ImageStorage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    httpsRequestMock.mockReset();
     storage = new ImageStorage();
     // Reset fetch mock
     vi.mocked(fetch).mockResolvedValue({
@@ -218,34 +209,20 @@ describe('ImageStorage', () => {
       expect(removedPaths.some((filePath) => filePath.endsWith('other.webp'))).toBe(false);
     });
 
-    it('bypasses legacy TLS verification only for image.xboxlive.com icons', async () => {
-      httpsRequestMock.mockImplementation((_url: unknown, _options: unknown, callback: any) => {
-        const res = new PassThrough() as any;
-        res.statusCode = 200;
-        res.statusMessage = 'OK';
-        res.headers = { 'content-type': 'image/png' };
-        const req = {
-          setTimeout: vi.fn(),
-          on: vi.fn().mockReturnThis(),
-          end: vi.fn(() => {
-            callback(res);
-            res.end(Buffer.from('legacy-icon'));
-          }),
-          destroy: vi.fn(),
-        };
-        return req;
-      });
-
+    it('downloads legacy Xbox 360 icons over HTTP without disabling TLS verification', async () => {
       const result = await storage.downloadAndStore(
-        'https://image.xboxlive.com/global/t.4d5307e6/ach/0/25',
+        'http://image.xboxlive.com/global/t.4d5307e6/ach/0/25',
         'xbox', '1297580006', 'ach-360', 'icon',
       );
 
-      expect(httpsRequestMock).toHaveBeenCalledTimes(1);
-      const [, options] = httpsRequestMock.mock.calls[0];
-      expect(options.rejectUnauthorized).toBe(false);
-      expect(options.headers['User-Agent']).toContain('Mozilla');
-      expect(fetch).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledWith(
+        'http://image.xboxlive.com/global/t.4d5307e6/ach/0/25',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'User-Agent': expect.stringContaining('Mozilla'),
+          }),
+        }),
+      );
       expect(result).toContain('ach-360_icon_v6.webp');
     });
   });

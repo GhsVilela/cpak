@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 
 // ---------------------------------------------------------------------------
@@ -60,6 +60,18 @@ export const TEST_BASE_URL = 'http://localhost';
 // ---------------------------------------------------------------------------
 
 export const handlers = [
+  // happy-dom performs CORS preflight for cross-origin API requests in tests.
+  http.options(`${TEST_BASE_URL}/api/*`, () =>
+    new HttpResponse(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      },
+    }),
+  ),
+
   // --- Games ---
   http.get(`${TEST_BASE_URL}/api/games`, () => HttpResponse.json([mockGame])),
   http.get(`${TEST_BASE_URL}/api/games/:id`, ({ params }) =>

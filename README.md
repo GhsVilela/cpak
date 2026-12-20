@@ -291,7 +291,7 @@ volumes:
 - **Android**: Capacitor WebView client connecting to a self-hosted CPAK server; supports CPAK's self-signed HTTPS certificate
 
 **Container Image**:
-- Base: Debian slim (Node.js 22)
+- Base: Debian slim (Node.js 25)
 - Size: ~300 MB (includes MongoDB + all dependencies)
 - Registries: `ghcr.io/ghsvilela/cpak` and `docker.io/ghsvilela/cpak`
 

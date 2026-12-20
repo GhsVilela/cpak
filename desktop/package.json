@@ -25,10 +25,11 @@
     "start:dev": "electron ."
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "typescript": "^5.9.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "overrides": {
     "@electron/asar": "^4.3.4",

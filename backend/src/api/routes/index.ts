@@ -49,8 +49,12 @@ export async function registerRoutes(fastify: FastifyInstance) {
   fastify.delete('/sync/cancel/:operationId', lazyHandler(syncRoutes, 'cancelSync'));
 
   // Sync Runs API
-  fastify.get('/sync/runs', lazyHandler(syncRunsRoutes, 'getSyncRuns'));
-  fastify.get('/sync/runs/:id', lazyHandler(syncRunsRoutes, 'getSyncRunById'));
+  fastify.get('/sync/runs', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+  }, lazyHandler(syncRunsRoutes, 'getSyncRuns'));
+  fastify.get('/sync/runs/:id', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+  }, lazyHandler(syncRunsRoutes, 'getSyncRunById'));
 
   // Games API
   fastify.get('/games', lazyHandler(gamesRoutes, 'getGames'));

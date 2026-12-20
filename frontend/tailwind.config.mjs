@@ -1,6 +1,4 @@
-import type { Config } from "tailwindcss";
-
-const config: Config = {
+const config = {
   future: {
     // Avoid sticky hover styles/transitions during touch scrolling on Android.
     hoverOnlyWhenSupported: true,

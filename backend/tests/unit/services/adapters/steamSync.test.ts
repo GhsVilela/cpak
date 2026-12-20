@@ -682,11 +682,11 @@ describe('SteamAdapter.syncGamesAndAchievements', () => {
       ownershipSource: 'played_history',
     });
 
-    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
-    expect(urls.some((url) => url.includes('store.steampowered.com/api/appdetails'))).toBe(false);
-    expect(urls.some((url) => url.includes('steamcommunity.com/app/700'))).toBe(false);
-    expect(urls.some((url) => url.includes('api.steamcmd.net'))).toBe(false);
-    expect(urls.some((url) => url.includes('GetSchemaForGame'))).toBe(false);
+    const parsedUrls = fetchMock.mock.calls.map((call) => new URL(String(call[0])));
+    expect(parsedUrls.some((url) => url.hostname === 'store.steampowered.com' && url.pathname === '/api/appdetails')).toBe(false);
+    expect(parsedUrls.some((url) => url.hostname === 'steamcommunity.com' && url.pathname === '/app/700')).toBe(false);
+    expect(parsedUrls.some((url) => url.hostname === 'api.steamcmd.net')).toBe(false);
+    expect(parsedUrls.some((url) => url.pathname.includes('GetSchemaForGame'))).toBe(false);
   });
 
   it('marks family-shared games from GetOwnedGames with include_family_licenses', async () => {

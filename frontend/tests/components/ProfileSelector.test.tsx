@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ProfileSelector from '../../components/ProfileSelector';
 import { server } from '../mocks/handlers';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 
 describe('ProfileSelector', () => {
   it('displays loading state initially', () => {
