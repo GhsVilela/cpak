@@ -107,6 +107,34 @@ describe('determineXboxIconCrop', () => {
     expect(Math.abs(decision.region.top + decision.region.height / 2 - 747)).toBeLessThanOrEqual(45);
   });
 
+  it('centers a detailed icon with separated bright pieces on a patterned background', async () => {
+    const png = await svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
+      <rect width="1920" height="1080" fill="#0b151e"/>
+      <g stroke="#1d303d" stroke-width="12" fill="none">
+        <path d="M0 0 L1920 1080 M0 360 L1560 1080 M360 0 L1920 900 M0 720 L840 1080 M720 0 L1920 720 M0 108 L1920 1188 M1080 0 L0 1080 M1560 0 L0 960 M1920 180 L360 1080 M1200 0 L0 720 M1920 540 L840 1080 M480 0 L0 360"/>
+        <rect x="240" y="120" width="420" height="300" transform="rotate(18 450 270)"/>
+        <rect x="1080" y="220" width="460" height="280" transform="rotate(-16 1310 360)"/>
+        <rect x="180" y="640" width="380" height="260" transform="rotate(14 370 770)"/>
+        <rect x="960" y="700" width="360" height="260" transform="rotate(-12 1140 830)"/>
+      </g>
+      <g fill="#f8fafc">
+        <path d="M1368 540 L1510 540 L1566 760 L1450 870 L1380 810 Z"/>
+        <rect x="1400" y="610" width="110" height="190" fill="#0b151e"/>
+        <path d="M1616 548 L1794 620 L1768 690 L1592 618 Z"/>
+        <path d="M1628 744 L1790 760 L1780 900 L1618 884 Z"/>
+      </g>
+      <path d="M1450 884 L1558 960 L1630 928 L1520 862 Z" fill="#cbd5e1" opacity="0.42"/>
+    </svg>`);
+
+    const decision = await determineXboxIconCrop(sharp, png, 1920, 1080);
+
+    expect(decision.strategy).toBe('extract');
+    expectRegionToContain(decision.region, 1368, 540, 1794, 960);
+    expect(decision.region.width).toBeLessThan(800);
+    expect(Math.abs(decision.region.left + decision.region.width / 2 - 1584)).toBeLessThanOrEqual(55);
+    expect(Math.abs(decision.region.top + decision.region.height / 2 - 744)).toBeLessThanOrEqual(55);
+  });
+
   it('keeps a centered card on textured paper on the exact center square', async () => {
     const png = await svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
       <defs>

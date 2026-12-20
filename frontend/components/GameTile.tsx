@@ -66,14 +66,14 @@ export default function GameTile({ game, onEdit, onHide, onActions }: GameTilePr
           '--platform-accent-rgb': colors.rgb,
         } as CSSProperties
       }
-      className="game-tile group relative aspect-square cursor-pointer select-none overflow-hidden rounded-[15px] border border-white/[0.075] bg-[#0f131b] shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] transition-[transform,border-color,box-shadow] duration-300 hover:z-10 hover:-translate-y-0.5 hover:border-white/[0.16] hover:shadow-[0_20px_34px_-18px_rgba(0,0,0,0.95)] sm:rounded-[18px]"
+      className="game-tile group relative aspect-[2/3] cursor-pointer select-none overflow-hidden rounded-[15px] border border-white/[0.075] bg-[#0f131b] shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] transition-[transform,border-color,box-shadow] duration-300 hover:z-10 hover:-translate-y-0.5 hover:border-white/[0.16] hover:shadow-[0_20px_34px_-18px_rgba(0,0,0,0.95)] sm:rounded-[18px]"
     >
       {/* Artwork */}
       {game.capsuleImagePath ? (
         <img
           src={`/api/icons/${game.capsuleImagePath}`}
           alt={game.title}
-          className="absolute inset-0 h-full w-full object-cover object-[center_32%] transition-transform duration-500 ease-out group-hover:scale-[1.045]"
+          className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           loading="lazy"
           decoding="async"
           draggable={false}

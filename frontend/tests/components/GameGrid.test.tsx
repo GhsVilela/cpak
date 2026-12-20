@@ -44,17 +44,18 @@ describe('GameGrid', () => {
     expect(screen.getByText('No games found')).toBeInTheDocument();
   });
 
-  it('uses a dense three-column square grid on phones', () => {
+  it('uses a dense three-column portrait grid on phones', () => {
     render(<GameGrid games={[makeGame('1'), makeGame('2')]} />);
     const grid = screen.getByTestId('game-grid');
     expect(grid.className).toContain('grid-cols-3');
     expect(grid.className).toContain('sm:grid-cols-4');
 
-    // Each tile keeps a square footprint and no separate vertical info panel.
-    const squareTiles = Array.from(grid.children);
-    expect(squareTiles).toHaveLength(2);
-    for (const tile of squareTiles) {
-      expect(tile.className).toContain('aspect-square');
+    // Each tile matches the 600x900 capsule's exact 2:3 ratio so the full
+    // artwork fits without cropping while keeping three cards per phone row.
+    const portraitTiles = Array.from(grid.children);
+    expect(portraitTiles).toHaveLength(2);
+    for (const tile of portraitTiles) {
+      expect(tile.className).toContain('aspect-[2/3]');
     }
   });
 

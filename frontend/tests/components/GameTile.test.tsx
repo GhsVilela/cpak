@@ -82,9 +82,10 @@ describe('GameTile', () => {
   it('renders game image when capsuleImagePath is provided', () => {
     const gameWithImage = { ...mockGame, capsuleImagePath: 'steam/730/header.jpg' };
     render(<GameTile game={gameWithImage} />);
-    const img = document.querySelector('img');
-    expect(img).toBeTruthy();
-    expect(img?.getAttribute('alt')).toBe('Half-Life 3');
+    const img = screen.getByAltText('Half-Life 3');
+    expect(img.getAttribute('src')).toContain('/api/icons/steam/730/header.jpg');
+    expect(img.className).toContain('object-cover');
+    expect(document.querySelectorAll('img')).toHaveLength(1);
   });
 
   it('applies blue color class for 80% completion', () => {

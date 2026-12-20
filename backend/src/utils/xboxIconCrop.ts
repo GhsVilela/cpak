@@ -37,13 +37,20 @@ const ALPHA_OPAQUE_THRESHOLD = 250;
 const FULL_CANVAS_RATIO = 0.94;
 const NEAR_SQUARE_RATIO = 1.12;
 
-// Contrast thresholds from the border background color. Scanning several
-// levels lets dense backgrounds (patterns/textures) peel away until a compact
-// badge remains, while high-contrast badges persist across a stable range.
-const CONTRAST_THRESHOLDS = [24, 40, 56, 72, 88, 104, 120, 136, 152, 168, 184, 200, 216, 232] as const;
+// Contrast thresholds from the border background color. Coarse steps are
+// enough for simple flat backgrounds; the finer 2-step range around higher
+// contrasts keeps stability detection working for gradient/detailed badges
+// whose bright pixels shift across thresholds.
+const CONTRAST_THRESHOLDS = [
+  24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136,
+  140, 142, 144, 146, 148, 150, 152, 154, 156, 158, 160, 162, 164, 166, 168,
+  170, 172, 174, 176, 178, 180, 182, 184, 186, 188, 190, 192, 194, 196, 198, 200,
+  202, 204, 206, 208, 210, 212, 214, 216, 218, 220, 222, 224, 226, 228, 230, 232,
+] as const;
 const MIN_COMPONENT_AREA_RATIO = 0.0004;
-const CLUSTER_GAP_RATIO = 0.03;
+const CLUSTER_GAP_RATIO = 0.05;
 const MAX_BADGE_WIDTH_RATIO = 0.85;
+const MAX_STABLE_BADGE_WIDTH_RATIO = 0.3;
 const MAX_BADGE_HEIGHT_RATIO = 0.9;
 const MAX_BADGE_BBOX_AREA_RATIO = 0.6;
 const MIN_BADGE_BBOX_AREA_RATIO = 0.0005;
@@ -51,7 +58,7 @@ const MAX_FOREGROUND_RATIO = 0.65;
 const DOMINANT_CLUSTER_RATIO = 0.5;
 const GROUP_IOU_MIN = 0.72;
 const GROUP_STABILITY_MIN = 3;
-const CROP_PADDING_RATIO = 0.08;
+const CROP_PADDING_RATIO = 0.1;
 const CENTER_SNAP_RATIO = 0.05;
 
 function clamp(value: number, min: number, max: number): number {
@@ -315,7 +322,12 @@ function detectForegroundBounds(
   // This preserves soft-edged artwork (such as a shaded sphere) that loses
   // its outline at higher contrast thresholds.
   const lowest = extractClusters(diff, width, height, CONTRAST_THRESHOLDS[0], minArea, gap);
-  if (lowest.clusters.length > 0 && lowest.foregroundCount / pixelCount <= MAX_FOREGROUND_RATIO) {
+  if (lowest.foregroundCount / pixelCount > MAX_FOREGROUND_RATIO) {
+    // Full-bleed artwork or a full-canvas card: keep the exact center crop
+    // instead of letting high-contrast fragments drift away from center.
+    return null;
+  }
+  if (lowest.clusters.length > 0) {
     const top = lowest.clusters[0];
     if (
       isValidBadgeCluster(top, width, height)
@@ -333,6 +345,9 @@ function detectForegroundBounds(
     if (foregroundCount / pixelCount > MAX_FOREGROUND_RATIO) continue;
     const top = clusters[0];
     if (!isValidBadgeCluster(top, width, height)) continue;
+    // At patterned-background thresholds the texture can briefly form a wide
+    // connected blob with the icon; only compact clusters are stable badges.
+    if ((top.right - top.left) / width > MAX_STABLE_BADGE_WIDTH_RATIO) continue;
     if (top.area / foregroundCount < DOMINANT_CLUSTER_RATIO) continue;
     candidates.push({ ...top, threshold });
   }
@@ -364,27 +379,29 @@ function detectForegroundBounds(
     }
   }
 
+  // The group with the largest total foreground area carries the most real
+  // badge pixels. Smaller fragmented groups can persist over more thresholds
+  // (for example when only the brightest half of an icon survives), so raw
+  // threshold count is not a reliable primary signal.
   let bestGroup: CandidateGroup | null = null;
   let bestGroupArea = 0;
   for (const group of groups) {
     if (group.items.length < GROUP_STABILITY_MIN) continue;
     const groupArea = group.items.reduce((sum, item) => sum + item.area, 0);
-    if (
-      !bestGroup
-      || group.items.length > bestGroup.items.length
-      || (group.items.length === bestGroup.items.length && groupArea > bestGroupArea)
-    ) {
+    if (!bestGroup || groupArea > bestGroupArea) {
       bestGroup = group;
       bestGroupArea = groupArea;
     }
   }
   if (!bestGroup) return null;
 
+  // Union preserves trailing low-contrast parts (rays, outlines, numerals)
+  // while still excluding the earlier background blob thresholds.
   return {
-    left: medianEdge(bestGroup.items.map((item) => item.left)),
-    top: medianEdge(bestGroup.items.map((item) => item.top)),
-    right: medianEdge(bestGroup.items.map((item) => item.right)),
-    bottom: medianEdge(bestGroup.items.map((item) => item.bottom)),
+    left: Math.min(...bestGroup.items.map((item) => item.left)),
+    top: Math.min(...bestGroup.items.map((item) => item.top)),
+    right: Math.max(...bestGroup.items.map((item) => item.right)),
+    bottom: Math.max(...bestGroup.items.map((item) => item.bottom)),
   };
 }
 

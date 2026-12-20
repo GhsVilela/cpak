@@ -19,6 +19,10 @@ import { config } from '../../utils/config.js';
 const IMAGES_DIR = config.IMAGES_DIR;
 const BACKUP_TEMP_DIR = config.BACKUP_DIR;
 
+/** Full backups include cached images and can easily exceed the 500 MB general upload limit. */
+const MAX_RESTORE_UPLOAD_BYTES = 16 * 1024 * 1024 * 1024;
+const RESTORE_UPLOAD_TOO_LARGE_MESSAGE = 'Backup file is too large (maximum 16GB).';
+
 // In-memory progress tracking
 interface BackupProgress {
   status: 'preparing' | 'archiving' | 'complete' | 'error';
@@ -44,6 +48,84 @@ interface RestoreProgress {
 const backupJobs = new Map<string, BackupProgress>();
 const restoreJobs = new Map<string, RestoreProgress>();
 const cancelledJobs = new Set<string>(); // Track cancelled jobs
+
+function isFileTooLargeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: string; message?: string };
+  return candidate.code === 'FST_REQ_FILE_TOO_LARGE'
+    || (typeof candidate.message === 'string' && /file too large|exceeds.*limit/i.test(candidate.message));
+}
+
+async function markRestoreJobFailed(
+  restoreJob: any,
+  jobId: string,
+  errorMessage: string,
+): Promise<void> {
+  restoreJob.status = 'failed';
+  restoreJob.error = errorMessage;
+  await restoreJob.save();
+  await BackupMetadata.findOneAndUpdate(
+    { jobId },
+    {
+      status: 'failed',
+      error: errorMessage,
+    },
+  );
+}
+
+async function extractBackupArchive(zipPath: string, extractPath: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const readStream = createReadStream(zipPath);
+    const extractStream = Extract({ path: extractPath });
+    let settled = false;
+
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      readStream.unpipe(extractStream);
+      readStream.destroy();
+      extractStream.destroy();
+      reject(err);
+    };
+
+    readStream.on('error', fail);
+    extractStream.on('error', fail);
+    // unzipper's Extract emits 'close' when all entries have finished writing;
+    // it does not follow standard readable-end semantics, so stream.pipeline
+    // reports ERR_STREAM_PREMATURE_CLOSE even for valid archives.
+    extractStream.on('close', () => {
+      if (settled) return;
+      settled = true;
+      readStream.destroy();
+      resolve();
+    });
+
+    readStream.pipe(extractStream);
+  });
+}
+
+async function cleanupRestoreTempFiles(
+  jobId: string,
+  tempZipPath: string,
+  tempExtractPath: string,
+): Promise<void> {
+  try {
+    await fs.promises.rm(tempZipPath, { force: true });
+  } catch (err) {
+    logger.warn({ err, jobId, tempZipPath }, '[Restore] Failed to remove temporary zip file');
+  }
+  try {
+    // Windows can briefly keep extracted files locked (antivirus/indexer); retry removal.
+    await fs.promises.rm(tempExtractPath, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 200,
+    });
+  } catch (err) {
+    logger.warn({ err, jobId, tempExtractPath }, '[Restore] Failed to remove temporary extraction directory');
+  }
+}
 
 /**
  * Count total files in a directory recursively
@@ -652,11 +734,14 @@ export async function startRestore(
   req: FastifyRequest,
   reply: FastifyReply
 ) {
+  let restoreJob: any = null;
+  let tempZipPath: string | null = null;
+
   try {
     logger.info('[Restore] Starting restore request');
     
     // T043: Create RestoreJob record at operation start
-    const restoreJob = await RestoreJob.create({
+    restoreJob = await RestoreJob.create({
       status: 'uploading',
       uploadedFileSize: 0,
       totalCollections: 0,
@@ -681,9 +766,20 @@ export async function startRestore(
     // T044: Broadcast initial progress (uploading phase)
     // (Previously used SSE, now polling-based)
 
-    // Get the uploaded file
-    // @ts-ignore - multipart plugin adds file method to request
-    const data = await req.file();
+    // Get the uploaded file. Override the global 500 MB multipart limit because
+    // full backups include all cached images and can be several gigabytes.
+    let data;
+    try {
+      // @ts-ignore - multipart plugin adds file method to request
+      data = await req.file({ limits: { fileSize: MAX_RESTORE_UPLOAD_BYTES } });
+    } catch (uploadError) {
+      if (isFileTooLargeError(uploadError)) {
+        logger.warn({ jobId, err: uploadError }, '[Restore] Uploaded backup exceeds size limit');
+        await markRestoreJobFailed(restoreJob, jobId, RESTORE_UPLOAD_TOO_LARGE_MESSAGE);
+        return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+      }
+      throw uploadError;
+    }
     logger.info({ jobId, hasFile: !!data }, '[Restore] File upload attempt');
     
     if (!data) {
@@ -733,28 +829,84 @@ export async function startRestore(
     }
     
     // Save file to disk (stream must be consumed while request is active)
-    const tempZipPath = path.join(BACKUP_TEMP_DIR, `${jobId}.zip`);
+    tempZipPath = path.join(BACKUP_TEMP_DIR, `${jobId}.zip`);
     const writeStream = createWriteStream(tempZipPath);
     
-    await pipeline(data.file, writeStream);
+    try {
+      await pipeline(data.file, writeStream);
+    } catch (uploadError) {
+      const tooLarge = isFileTooLargeError(uploadError)
+        || Boolean((data.file as { truncated?: boolean } | undefined)?.truncated);
+      const errorMessage = tooLarge
+        ? RESTORE_UPLOAD_TOO_LARGE_MESSAGE
+        : 'Failed to save uploaded backup file.';
+      logger.error({ jobId, err: uploadError }, '[Restore] Failed while saving uploaded backup');
+      writeStream.destroy?.();
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, errorMessage);
+      return reply.status(tooLarge ? 413 : 400).send({ error: errorMessage });
+    }
+
+    // Multipart streams truncate at the limit without erroring unless we check
+    // the stream state ourselves.
+    if ((data.file as { truncated?: boolean } | undefined)?.truncated) {
+      logger.warn({ jobId }, '[Restore] Uploaded backup was truncated by file size limit');
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, RESTORE_UPLOAD_TOO_LARGE_MESSAGE);
+      return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+    }
     
     // Get uploaded file size
     const stats = fs.statSync(tempZipPath);
+    if (stats.size > MAX_RESTORE_UPLOAD_BYTES) {
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, RESTORE_UPLOAD_TOO_LARGE_MESSAGE);
+      return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+    }
+    if (stats.size === 0) {
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, 'Uploaded backup file is empty.');
+      return reply.status(400).send({ error: 'Uploaded backup file is empty.' });
+    }
+
     restoreJob.uploadedFileSize = stats.size;
     await restoreJob.save();
     
     logger.info({ jobId, tempZipPath, fileSize: stats.size }, '[Restore] File saved to disk');
     
     // Start background job with file path
-    restoreBackupInBackground(jobId, tempZipPath).catch((error) => {
-      logger.error({ error, jobId }, '[Restore] Background job failed');
+    const savedZipPath = tempZipPath;
+    tempZipPath = null;
+    restoreBackupInBackground(jobId, savedZipPath).catch((error) => {
+      logger.error({ err: error, jobId }, '[Restore] Background job failed');
     });
 
     logger.info({ jobId }, '[Restore] Sending jobId response');
     reply.send({ jobId });
   } catch (error) {
-    logger.error({ error }, '[Restore] Unexpected error in startRestore');
-    reply.status(500).send({ error: 'Failed to start restore' });
+    const tooLarge = isFileTooLargeError(error);
+    logger.error({ err: error }, '[Restore] Unexpected error in startRestore');
+    if (restoreJob) {
+      try {
+        await markRestoreJobFailed(
+          restoreJob,
+          restoreJob._id.toString(),
+          tooLarge ? RESTORE_UPLOAD_TOO_LARGE_MESSAGE : 'Failed to start restore',
+        );
+      } catch (saveError) {
+        logger.error({ err: saveError }, '[Restore] Failed to save restore error state');
+      }
+    }
+    if (tempZipPath) {
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+    }
+    reply.status(tooLarge ? 413 : 500).send({
+      error: tooLarge ? RESTORE_UPLOAD_TOO_LARGE_MESSAGE : 'Failed to start restore',
+    });
   }
 }
 
@@ -941,22 +1093,12 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
 
     fs.mkdirSync(tempExtractPath, { recursive: true });
     
-    await new Promise<void>((resolve, reject) => {
-      const readStream = createReadStream(tempZipPath);
-      const extractStream = Extract({ path: tempExtractPath });
-      
-      readStream.pipe(extractStream);
-      
-      extractStream.on('close', () => resolve());
-      extractStream.on('error', (err) => {
-        logger.error({ error: err, jobId }, '[Restore] Failed to extract zip file');
-        reject(new Error('Invalid or corrupted zip file'));
-      });
-      readStream.on('error', (err) => {
-        logger.error({ error: err, jobId }, '[Restore] Failed to read zip file');
-        reject(new Error('Failed to read zip file'));
-      });
-    });
+    try {
+      await extractBackupArchive(tempZipPath, tempExtractPath);
+    } catch (err) {
+      logger.error({ err, jobId }, '[Restore] Failed to extract zip file');
+      throw new Error('Invalid or corrupted zip file');
+    }
 
     logger.info('[Restore] Backup extracted');
 
@@ -1198,10 +1340,6 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
       logger.info({ jobId, copiedFiles }, '[Restore] Images directory restored');
     }
 
-    // Cleanup temp files
-    fs.rmSync(tempZipPath, { force: true });
-    fs.rmSync(tempExtractPath, { recursive: true, force: true });
-
     // T048: Complete and broadcast summary
     restoreJob.status = 'completed';
     restoreJob.completedAt = new Date();
@@ -1238,8 +1376,12 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
       }
     }, '[Restore] Full backup restored successfully');
 
+    // Cleanup temp files after marking complete so a transient Windows file
+    // lock cannot turn a successful restore into a failure.
+    await cleanupRestoreTempFiles(jobId, tempZipPath, tempExtractPath);
+
   } catch (error) {
-    logger.error({ error, jobId }, '[Restore] Failed to restore backup');
+    logger.error({ err: error, jobId }, '[Restore] Failed to restore backup');
     
     const errorMessage = error instanceof Error ? error.message : String(error);
 
@@ -1259,18 +1401,12 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
           error: errorMessage
         }
       );
-      
-      // Cleanup temp files on failure
-      const tempExtractPath = path.join(BACKUP_TEMP_DIR, `${jobId}-extract`);
-      if (fs.existsSync(tempZipPath)) {
-        fs.rmSync(tempZipPath, { force: true });
-      }
-      if (fs.existsSync(tempExtractPath)) {
-        fs.rmSync(tempExtractPath, { recursive: true, force: true });
-      }
     } catch (saveError) {
-      logger.error({ saveError, jobId }, '[Restore] Failed to save error state');
+      logger.error({ err: saveError, jobId }, '[Restore] Failed to save error state');
     }
+
+    const tempExtractPath = path.join(BACKUP_TEMP_DIR, `${jobId}-extract`);
+    await cleanupRestoreTempFiles(jobId, tempZipPath, tempExtractPath);
   }
 }
 
@@ -1284,9 +1420,10 @@ export async function uploadFullBackup(
   try {
     logger.info('[Restore] Starting full backup restore');
 
-    // Get the uploaded file
+    // Get the uploaded file (full backups include all images and can exceed
+    // the global 500 MB multipart limit).
     // @ts-ignore - multipart plugin adds file method to request
-    const data = await req.file();
+    const data = await req.file({ limits: { fileSize: MAX_RESTORE_UPLOAD_BYTES } });
     
     if (!data) {
       return reply.status(400).send({ error: 'No file uploaded' });
@@ -1302,14 +1439,15 @@ export async function uploadFullBackup(
     const tempExtractPath = path.join(BACKUP_TEMP_DIR, `restore-extract-${Date.now()}`);
     
     await pipeline(data.file, createWriteStream(tempZipPath));
+    if ((data.file as { truncated?: boolean }).truncated) {
+      fs.rmSync(tempZipPath, { force: true });
+      return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+    }
     logger.info('[Restore] Backup file uploaded');
 
     // Extract zip file
     fs.mkdirSync(tempExtractPath, { recursive: true });
-    await pipeline(
-      createReadStream(tempZipPath),
-      Extract({ path: tempExtractPath })
-    );
+    await extractBackupArchive(tempZipPath, tempExtractPath);
     logger.info('[Restore] Backup extracted');
 
     // Read and parse data.json
