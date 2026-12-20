@@ -17,7 +17,7 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/multipart": "^10.1.10",
     "@fastify/rate-limit": "^11.3.0",
-    "@types/node-cron": "^3.0.11",
+    "@types/node-cron": "^4.6.0",
     "@xboxreplay/xboxlive-auth": "^5.1.0",
     "archiver": "^8.0.0",
     "fastify": "^5.12.10",
