@@ -537,7 +537,7 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
       body = refreshBodySchema.parse(req.body);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return reply.status(400).send({ error: 'profileId is required', details: err.errors });
+        return reply.status(400).send({ error: 'profileId is required', details: err.issues });
       }
       return reply.status(400).send({ error: 'Invalid request body' });
     }

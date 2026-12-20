@@ -11,11 +11,14 @@
     "open:android": "cap open android"
   },
   "dependencies": {
-    "@capacitor/android": "^7.6.9",
-    "@capacitor/core": "^7.6.9"
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.6.9",
+    "@capacitor/cli": "^7.6.11",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "tar": "^8.1.10"
   }
 }

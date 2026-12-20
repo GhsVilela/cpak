@@ -1602,7 +1602,7 @@ class SyncService {
             return {
               updateOne: {
                 filter: {
-                  platform: 'playstation',
+                  platform: 'playstation' as const,
                   profileId: profile._id,
                   gameId: game._id,
                   achievementId: def.trophyId,

@@ -114,10 +114,8 @@ describe('Profile model: pre-save encryption hook', () => {
       isModified: vi.fn(() => false),
       credentials: { steamApiKey: 'my-api-key' },
     };
-    const next = vi.fn();
-    preSave[0].call(context, next);
+    preSave[0].call(context);
     expect(encryptMock).toHaveBeenCalledWith('my-api-key');
-    expect(next).toHaveBeenCalled();
   });
 
   it('encrypts accessToken and refreshToken when credentials are modified', () => {
@@ -127,11 +125,9 @@ describe('Profile model: pre-save encryption hook', () => {
       isModified: vi.fn((field: string) => field === 'credentials'),
       credentials: { accessToken: 'tok', refreshToken: 'ref' },
     };
-    const next = vi.fn();
-    preSave[0].call(context, next);
+    preSave[0].call(context);
     expect(encryptMock).toHaveBeenCalledWith('tok');
     expect(encryptMock).toHaveBeenCalledWith('ref');
-    expect(next).toHaveBeenCalled();
   });
 
   it('skips encryption when values are already encrypted', () => {
@@ -141,10 +137,8 @@ describe('Profile model: pre-save encryption hook', () => {
       isModified: vi.fn(() => false),
       credentials: { steamApiKey: 'enc_already', accessToken: 'enc_done' },
     };
-    const next = vi.fn();
-    preSave[0].call(context, next);
+    preSave[0].call(context);
     expect(encryptMock).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalled();
   });
 
   it('skips encryption when credentials are not modified', () => {
@@ -154,21 +148,17 @@ describe('Profile model: pre-save encryption hook', () => {
       isModified: vi.fn(() => false),
       credentials: { steamApiKey: 'key' },
     };
-    const next = vi.fn();
-    preSave[0].call(context, next);
+    preSave[0].call(context);
     expect(encryptMock).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalled();
   });
 
-  it('calls next even when no credentials exist', () => {
+  it('handles missing credentials without throwing', () => {
     const context = {
       isNew: true,
       isModified: vi.fn(() => false),
       credentials: null,
     };
-    const next = vi.fn();
-    preSave[0].call(context, next);
-    expect(next).toHaveBeenCalled();
+    preSave[0].call(context);
   });
 });
 
