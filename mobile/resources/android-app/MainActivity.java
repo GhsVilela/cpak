@@ -1,5 +1,6 @@
 package com.ghsvilela.cpak;
 
+import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.net.http.SslError;
@@ -8,6 +9,8 @@ import android.util.Log;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebView;
 
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.appcompat.app.AlertDialog;
 
 import com.getcapacitor.Bridge;
@@ -21,6 +24,13 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // CPAK is always dark, so keep both system bars transparent with light icons
+        // instead of EdgeToEdge.enable(this)'s light navigation bar scrim.
+        EdgeToEdge.enable(
+            this,
+            SystemBarStyle.dark(Color.TRANSPARENT),
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        );
         Bridge bridge = getBridge();
         if (bridge != null) {
             bridge.setWebViewClient(new CpaksWebViewClient(bridge));
