@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cpak_background">#080A0F</color>
+    <color name="colorPrimary">#080A0F</color>
+    <color name="colorPrimaryDark">#080A0F</color>
+    <color name="colorAccent">#B7C4DA</color>
+</resources>

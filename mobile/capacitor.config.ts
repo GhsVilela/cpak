@@ -13,6 +13,14 @@ const config: CapacitorConfig = {
   android: {
     allowMixedContent: true,
   },
+  plugins: {
+    SystemBars: {
+      // CPAK is always dark, so always use light system bar icons.
+      style: 'DARK',
+      // Both the bundled connect page and the frontend use viewport-fit=cover.
+      initialViewportFitValueHint: 'cover',
+    },
+  },
 };
 
 export default config;
