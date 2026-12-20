@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@fastify/cors": "^10.1.0",
-    "@fastify/multipart": "^9.4.0",
+    "@fastify/multipart": "^10.1.10",
     "@types/node-cron": "^3.0.11",
     "@xboxreplay/xboxlive-auth": "^5.1.0",
     "archiver": "^8.0.0",
