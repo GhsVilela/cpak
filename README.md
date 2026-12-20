@@ -5,26 +5,70 @@
 [![Docker Hub](https://img.shields.io/docker/v/ghsvilela/cpak?label=Docker%20Hub&logo=docker&sort=semver&filter=^[0-9]+\.[0-9]+\.[0-9]+$)](https://hub.docker.com/r/ghsvilela/cpak)
 [![GitHub Container Registry](https://img.shields.io/badge/ghcr.io-cpak-blue?logo=github)](https://ghcr.io/ghsvilela/cpak)
 [![Docker Image Size](https://img.shields.io/docker/image-size/ghsvilela/cpak/latest?label=image%20size)](https://hub.docker.com/r/ghsvilela/cpak)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
 [Live Project Demo](https://ghsvilela.github.io/cpak)
 
 Achievements are more than just a game feature, they're memories. CPAK is a self-hosted, cross-platform achievement keeper for Steam, Xbox, and PlayStation that lets you preserve your gaming memories locally, forever. Remember to backup regularly to keep them safe.
 
-> **Note on Development Approach**: This project started as a self-learning journey to improve my skills in AI-assisted development, exploring how AI tools can be used effectively in real-world software projects, with the goal of bringing that knowledge and experience to my daily professional work. It follows an AGENTS.md-driven approach to guide AI agents through the project, improving AI maturity and enabling effective, consistent contributions. While AI helps accelerate development, all code is reviewed, tested, and refined with my technical knowledge and creative vision to ensure quality and alignment with the project's goals.
+## Showcase
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="images/showcase-steam-library.png" alt="Steam library in grid view with stats, filters, view modes and 2:3 cover art" />
+      <br />
+      <sub><strong>Steam Library</strong> — grid view with completion stats, filters and cached cover art.</sub>
+    </td>
+    <td width="50%">
+      <img src="images/showcase-steam-game.png" alt="Steam game details with grouped achievements, rarity and unlock history" />
+      <br />
+      <sub><strong>Game Details</strong> — grouped achievements, rarity percentages and unlock history.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="images/showcase-xbox-library.png" alt="Xbox library in hero view with gamerscore and Mythic stats" />
+      <br />
+      <sub><strong>Xbox Library</strong> — gamerscore, Xbox 360 stats, Mythic tracking and Hero view.</sub>
+    </td>
+    <td width="50%">
+      <img src="images/showcase-playstation-library.png" alt="PlayStation library in list view with platinum, gold, silver and bronze trophy tracking" />
+      <br />
+      <sub><strong>PlayStation Library</strong> — list view with platinum, gold, silver and bronze trophy tracking.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="images/showcase-settings.png" alt="CPAK Settings page with image providers and automatic sync scheduler" />
+      <br />
+      <sub><strong>Settings</strong> — configure image providers, automatic sync, OAuth, backups and profiles from the UI.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="images/showcase-mobile.png" alt="CPAK responsive mobile Steam library" width="230" />
+      <br />
+      <sub><strong>Mobile-ready UI</strong> — responsive library, game details and bottom navigation.</sub>
+    </td>
+  </tr>
+</table>
+
+> Screenshots use sample data and original placeholder artwork.
 
 ## Features
 
-- **Multi-Platform Support**: Save achievements from Steam, Xbox, and PlayStation
-- **Self-Hosted**: Run on your own infrastructure with Docker
-- **Unified Container**: All-in-one image with web server, backend, frontend, and MongoDB
-- **UI-Based Configuration**: Configure API keys and all other settings through the web interface (no environment variables needed)
+- **Multi-Platform Support**: Preserve achievements and trophies from Steam, Xbox, and PlayStation in one library
+- **Flexible Deployment**: Run the unified Docker container with MongoDB or use the portable Windows/Linux desktop app with a local SQLite database
+- **Android Client**: Connect the Capacitor WebView app to a self-hosted CPAK server; Android also supports CPAK's self-signed HTTPS certificate
+- **UI-Based Configuration**: Configure API keys, image providers, OAuth, scheduler settings, backups and profiles entirely through the web interface
+- **Easy Sign-In**: Steam OpenID sign-in fills your Steam ID automatically; Xbox supports Microsoft device-code or redirect OAuth; PlayStation accepts an NPSSO token
 - **Visualization Modes**: Grid, List, and Hero views for browsing your game library
-- **Game Customization**: Edit game titles and upload custom images (icon, hero, capsule)
-- **Responsive Design**: Mobile-ready UI with Tailwind CSS
-- **Automatic Sync**: Scheduler to keep your achievements up to date
-- **Image Integration**: SteamGridDB and IGDB support for game artwork
-- **Backup and Restore**: Backup and restore all profiles, games, achievements, and images to a zip file
+- **Game Customization**: Edit game titles, hide games and upload custom images (icon, hero, capsule)
+- **Search & Filters**: Search, completion filters, platform/generation filters, sorting and pagination
+- **Responsive PWA**: Mobile-ready installable progressive web app with responsive navigation and layouts
+- **Automatic Sync**: Background scheduler to keep achievements up to date, with progress tracking, cancellation and clear failure reporting
+- **Performance-Focused Sync**: Adaptive concurrency, batched SQLite writes, async image cache checks and event-loop-friendly processing for large libraries
+- **Image Integration**: SteamGridDB and IGDB support for game artwork, with thumbnails, heroes and achievement icons cached locally
+- **Backup and Restore**: Backup and restore all profiles, games, achievements, settings and images to a zip file
 - **Steam Profile Showcase**: Displays total unlocked achievements, rare achievements, completed games, completed achievement sets, and average game completion rate
 - **Xbox Gamerscore & Mythic Tracking**: Shows total Gamerscore, Xbox 360 Gamerscore, and Mythic achievements separately, with Mythic-aware Base Game and DLC/Update achievement groups
 - **PlayStation Trophy Tracking**: Shows platinum, gold, silver, and bronze trophy totals with generation filters (PS5, PS4, PS3, PS Vita), per-category unlocked trophy breakdowns, and a Platinum indicator on base game groups
@@ -68,6 +112,8 @@ The simplest way to get started is with the unified container that includes ever
    ```
    http://localhost:8000
    ```
+
+   Prefer a local app? See [Portable Desktop and Android Builds](#portable-desktop-and-android-builds) for the Windows/Linux desktop builds and Android client.
 
 4. **Complete setup**:
    - Navigate to Settings page in the UI
@@ -196,6 +242,8 @@ These variables configure the container infrastructure (not application settings
 | `HTTPS_MODE` | `self-signed` - Caddy-issued self-signed cert; `custom-cert` - user-provided cert | HTTP only | Optional |
 | `EXTERNAL_DB` | Boolean. `true`/`1`/`yes`/`on` uses an external MongoDB (requires `MONGO_URI`); `false`/`0`/`no`/`off`/empty uses the bundled MongoDB. Case-insensitive. | `false` (bundled) | No |
 | `MONGO_URI` | MongoDB connection string. Setting it alone also enables external DB mode. | `mongodb://localhost:27017/cpak` (bundled) | Required when `EXTERNAL_DB=true` |
+| `CPAK_STORAGE` | Backend storage driver: `mongodb` or `sqlite`. Desktop builds use `sqlite`. | `mongodb` | Optional |
+| `SQLITE_PATH` | SQLite database file path when `CPAK_STORAGE=sqlite`. | `<DATA_DIR>/cpak.sqlite` | Optional |
 
 ### Volume Configuration
 
@@ -231,16 +279,37 @@ volumes:
 ## Architecture
 
 **Unified Container**:
-- **Frontend**: Next.js 15 (standalone mode), TypeScript, Tailwind CSS, React 19
-- **Backend**: Fastify 5, Mongoose, Zod validation
-- **Database**: MongoDB 8.0 (bundled or external)
-- **Web Server**: Caddy 2 (reverse proxy)
+- **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS (PWA-ready)
+- **Backend**: Fastify 5, Mongoose (MongoDB) or built-in SQLite repository layer, Zod validation
+- **Database**: MongoDB 8.0 (bundled or external) for Docker; SQLite via `node:sqlite` (with `sql.js` fallback) for desktop
+- **Web Server**: Caddy 2 (reverse proxy, optional self-signed or custom HTTPS)
 - **Process Manager**: supervisord (manages all services)
+- **Sync Engine**: Adaptive concurrency/throttling with batched writes, cached artwork and cancellation support
+
+**Desktop & Mobile**:
+- **Desktop**: Electron 45 shell with embedded Node.js utility process, loopback proxy, static Next.js export and local SQLite
+- **Android**: Capacitor WebView client connecting to a self-hosted CPAK server; supports CPAK's self-signed HTTPS certificate
 
 **Container Image**:
 - Base: Debian slim (Node.js 20)
 - Size: ~300 MB (includes MongoDB + all dependencies)
 - Registries: `ghcr.io/ghsvilela/cpak` and `docker.io/ghsvilela/cpak`
+
+## Portable Desktop and Android Builds
+
+In addition to the Docker image, CPAK can be packaged as:
+
+- **Windows x64**: unsigned NSIS installer and portable folder zip
+- **Linux x64**: AppImage, `.deb`, `.rpm`, and `.tar.gz`
+- **Android**: a Capacitor client APK that connects to a self-hosted CPAK server
+
+Desktop builds use Electron's embedded Node.js for the Fastify backend, store data in a local SQLite database, and serve a static Next.js frontend through a single loopback origin. MongoDB is only used by Docker/self-hosted deployments. Android does not run the server on-device; it connects to an existing CPAK instance.
+
+See [docs/desktop-and-android.md](docs/desktop-and-android.md) for build instructions, signing, data locations, and troubleshooting.
+
+> Windows artifacts are unsigned and will show a SmartScreen warning. For portable use, extract the zip once and run `cpak.exe`. The Android APK uses a self-signed keystore and must be sideloaded.
+
+Desktop builds from before the SQLite release stored data in `data/db/`. Export or back up that data with the old build before upgrading; the new build no longer opens the bundled MongoDB directory.
 
 ## Development
 
@@ -260,10 +329,18 @@ npm install
 npm run dev  # Development server on port 3000
 ```
 
-**MongoDB**: 
+**MongoDB**:
 ```bash
 docker run -d -p 27017:27017 --name mongo mongo:8
 ```
+
+To run the backend with a local SQLite database instead of MongoDB:
+```bash
+cd backend
+CPAK_STORAGE=sqlite SQLITE_PATH=./data/cpak.sqlite npm run dev
+```
+
+For desktop app development and packaging, see [docs/desktop-and-android.md](docs/desktop-and-android.md).
 
 ### Local Development (With Docker)
 
@@ -286,9 +363,12 @@ cpak/
 │   │   │   ├── routes/       # Route handlers (system, profiles, sync, games,
 │   │   │   │                 #   achievements, settings, auth, backup, export/import, icons)
 │   │   │   └── server.ts     # Fastify server setup
-│   │   ├── migrations/       # Database index migrations
-│   │   ├── models/           # Mongoose schemas (game, achievement, profile,
-│   │   │                     #   setting, syncRun, syncOperation, backup/restore jobs)
+│   │   ├── db/
+│   │   │   ├── sqlite/       # SQLite models, schema, transactions and migrations
+│   │   │   └── settingsRepository.ts
+│   │   ├── migrations/       # MongoDB index migrations
+│   │   ├── models/           # Mongoose schemas / SQLite model facades (game,
+│   │   │                     #   achievement, profile, setting, syncRun, syncOperation, backup/restore jobs)
 │   │   ├── services/
 │   │   │   ├── adapters/     # Platform integrations (steam, xbox, playstation, igdb, steamgriddb)
 │   │   │   ├── syncService.ts
@@ -296,23 +376,27 @@ cpak/
 │   │   │   └── ...           # Concurrency, throttling, rate limiting, performance monitoring
 │   │   └── utils/            # Config, logging, DB, crypto, image storage
 │   └── tests/
-├── frontend/                 # Next.js standalone frontend
+├── frontend/                 # Next.js frontend (standalone for Docker, static export for desktop)
 │   ├── app/
-│   │   ├── setup/            # Initial setup page
-│   │   ├── steam/            # Steam games & game detail pages
-│   │   ├── xbox/             # Xbox games & game detail pages
-│   │   ├── playstation/      # PlayStation games & game detail pages
-│   │   ├── xbox-guide/       # Xbox OAuth setup guide
-│   │   └── settings/         # Settings & game edit pages
-│   ├── components/           # UI components (game views, modals, sync controls, etc.)
-│   ├── services/             # API client, config loader
+│   │   ├── setup/            # Steam/Xbox/PlayStation profile setup
+│   │   ├── steam/            # Steam library, game detail and setup pages
+│   │   ├── xbox/             # Xbox library, game detail and OAuth guide pages
+│   │   ├── playstation/      # PlayStation library and game detail pages
+│   │   └── settings/         # Settings, edit profile, backup/restore and scheduler UI
+│   ├── components/           # UI components (game views, modals, sync controls, icons, etc.)
+│   ├── public/               # PWA manifest, service worker and static assets
+│   ├── services/             # API client, config loader, fetch timeout helper
 │   └── tests/
+├── desktop/                  # Electron Windows/Linux shell, runtime staging and packaging
+├── mobile/                   # Capacitor Android client
+├── docs/                     # Desktop, Android and release documentation
 ├── config/
 │   ├── caddy/                # Caddyfile for reverse proxy (HTTP & HTTPS)
 │   └── supervisord/          # Process management config
 ├── images/                   # Showcase screenshots
 ├── scripts/
-│   └── docker-entrypoint.sh  # Container startup orchestration
+│   ├── docker-entrypoint.sh  # Container startup orchestration
+│   └── sign-apk.sh           # Android APK signing helper
 ├── Dockerfile                # Multi-stage unified container build
 └── docker-compose.yml        # Development: separate services
 ```
@@ -339,8 +423,9 @@ cpak/
 - `GET /api/sync/runs/:id` - Get specific sync run details
 
 ### Games
-- `GET /api/games` - List games (supports `?platform=&profileId=&onlyCompleted=&excludeHidden=&limit=&offset=&sortBy=&sortOrder=&device=&search=`)
-  - Pagination metadata includes platform aggregates: `totalAchievementsUnlocked`, `averageCompletionPercent`, `completedGamesTotal`, `completedGroupsTotal`, `rareAchievementsTotal`, `mythicAchievementsUnlocked` and `trophySummary`.
+- `GET /api/games` - List games (supports `?platform=&profileId=&onlyCompleted=&excludeHidden=&limit=&offset=&sortBy=&sortOrder=&device=&search=&includeStats=`)
+  - Pagination metadata includes platform aggregates: `totalAchievementsUnlocked`, `averageCompletionPercent`, `completedGamesTotal`, `completedGroupsTotal`, `rareAchievementsTotal`, `mythicAchievementsUnlocked` and `trophySummary`. Pass `includeStats=false` to skip profile-wide aggregates for faster list updates.
+- `GET /api/games/summary` - Lightweight profile summary stats (supports `?platform=&profileId=&device=&excludeHidden=`) without loading game rows.
 - `GET /api/games/:id` - Get specific game
 - `PATCH /api/games/:id` - Update game (custom title)
 - `PATCH /api/games/:id/images/:imageType` - Upload custom game image (icon, hero, capsule)
@@ -355,8 +440,13 @@ cpak/
 - `DELETE /api/settings/:key` - Delete setting
 
 ### Authentication
+- `GET /api/auth/steam/start` - Start Steam OpenID sign-in
+- `GET /api/auth/steam/callback` - Steam OpenID callback
+- `GET /api/auth/steam/status` - Poll Steam sign-in status
 - `GET /api/auth/xbox/url` - Get Microsoft OAuth authorization URL
 - `GET /api/auth/xbox/callback` - OAuth callback from Microsoft
+- `POST /api/auth/xbox/device/start` - Start Xbox device-code sign-in
+- `GET /api/auth/xbox/device/poll` - Poll Xbox device-code sign-in status
 - `POST /api/auth/xbox/refresh` - Refresh Xbox tokens
 - `POST /api/auth/playstation/validate` - Validate PlayStation NPSSO token
 
@@ -395,4 +485,4 @@ cpak uses publicly available APIs to retrieve achievement and game data on behal
 
 ## License
 
-This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the GNU Affero General Public License v3.0 (`AGPL-3.0-only`) - see the [LICENSE](LICENSE) file for details.

@@ -249,6 +249,19 @@ describe('Games Route Handlers', () => {
       expect(reply.body.pagination.completedTotal).toBe(0);
     });
 
+    it('skips profile aggregations when includeStats=false', async () => {
+      profileFindByIdMock.mockResolvedValue({ _id: 'p1' });
+      gameCountDocumentsMock.mockResolvedValue(1);
+      gameFindMock.mockReturnValue(chainedQuery([]));
+
+      const reply = createMockReply();
+      await getGames({ query: { platform: 'steam', profileId: 'p1', includeStats: 'false' } } as any, reply);
+      expect(reply.statusCode).toBe(200);
+      expect(gameAggregateMock).not.toHaveBeenCalled();
+      expect(achievementAggregateMock).not.toHaveBeenCalled();
+      expect(reply.body.pagination).not.toHaveProperty('completedTotal');
+    });
+
     it('sorts by completionPercent with achievementsUnlocked as tiebreaker', async () => {
       gameCountDocumentsMock.mockResolvedValue(2);
       gameFindMock.mockReturnValue(chainedQuery([{ _id: '1', title: 'Game' }]));

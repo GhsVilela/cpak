@@ -1,7 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as fs from 'fs';
+import { PassThrough } from 'stream';
 import sharp from 'sharp';
 import { ImageStorage } from '../../../src/utils/imageStorage.js';
+
+const { httpsRequestMock } = vi.hoisted(() => ({ httpsRequestMock: vi.fn() }));
+
+vi.mock('https', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('https')>();
+  return { ...actual, request: httpsRequestMock };
+});
 
 // Mock sharp
 vi.mock('sharp', () => {
@@ -46,6 +54,8 @@ vi.mock('fs', async () => {
       mkdir: vi.fn().mockResolvedValue(undefined),
       writeFile: vi.fn().mockResolvedValue(undefined),
       readFile: vi.fn().mockResolvedValue(Buffer.from('raw-image-data')),
+      readdir: vi.fn().mockResolvedValue([]),
+      rm: vi.fn().mockResolvedValue(undefined),
     },
   };
 });
@@ -65,6 +75,7 @@ describe('ImageStorage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    httpsRequestMock.mockReset();
     storage = new ImageStorage();
     // Reset fetch mock
     vi.mocked(fetch).mockResolvedValue({
@@ -146,6 +157,111 @@ describe('ImageStorage', () => {
     });
   });
 
+  describe('downloadAndStore - Xbox achievement icon resize', () => {
+    it('center-crops and stores Xbox achievement icons as 512x512 WebP with auth headers', async () => {
+      const result = await storage.downloadAndStore(
+        'https://images-eds-ssl.xboxlive.com/image?url=test',
+        'xbox', '12345', 'ach-1', 'icon',
+        { Authorization: 'XBL3.0 x=user-hash;xsts-token' },
+        120_000,
+      );
+
+      expect(fetch).toHaveBeenCalledWith(
+        'https://images-eds-ssl.xboxlive.com/image?url=test',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'XBL3.0 x=user-hash;xsts-token',
+          }),
+        }),
+      );
+      const sharpInstance = vi.mocked(sharp).mock.results[0]?.value;
+      expect(sharpInstance.extract).toHaveBeenCalledWith({
+        left: 100, top: 0, width: 600, height: 600,
+      });
+      const extractResult = sharpInstance.extract.mock.results[0]?.value;
+      expect(extractResult.resize).toHaveBeenCalledWith(512, 512, {
+        fit: 'inside', withoutEnlargement: true,
+      });
+      expect(extractResult.resize.mock.results[0]?.value.webp).toHaveBeenCalledWith({ quality: 85 });
+      expect(result).toContain('ach-1_icon_v6.webp');
+    });
+
+    it('cleans up older versioned and unversioned Xbox icon cache files', async () => {
+      vi.mocked(fs.promises.readdir)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          'ach-1_icon.webp',
+          'ach-1_icon_v2.webp',
+          'ach-1_icon_v3.webp',
+          'ach-1_icon_v4.webp',
+          'ach-1_icon_v5.webp',
+          'ach-1_icon_v6.webp',
+          'ach-1_iconGray_v2.webp',
+          'ach-2_icon_v2.webp',
+          'other.webp',
+        ] as any);
+
+      await storage.downloadAndStore(
+        'https://images-eds-ssl.xboxlive.com/image?url=test',
+        'xbox', '12345', 'ach-1', 'icon',
+      );
+
+      const removedPaths = vi.mocked(fs.promises.rm).mock.calls.map(([filePath]) => String(filePath));
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_icon.webp'))).toBe(true);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_icon_v2.webp'))).toBe(true);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_icon_v3.webp'))).toBe(true);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_icon_v4.webp'))).toBe(true);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_icon_v5.webp'))).toBe(true);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_icon_v6.webp'))).toBe(false);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-1_iconGray_v2.webp'))).toBe(false);
+      expect(removedPaths.some((filePath) => filePath.endsWith('ach-2_icon_v2.webp'))).toBe(false);
+      expect(removedPaths.some((filePath) => filePath.endsWith('other.webp'))).toBe(false);
+    });
+
+    it('bypasses legacy TLS verification only for image.xboxlive.com icons', async () => {
+      httpsRequestMock.mockImplementation((_url: unknown, _options: unknown, callback: any) => {
+        const res = new PassThrough() as any;
+        res.statusCode = 200;
+        res.statusMessage = 'OK';
+        res.headers = { 'content-type': 'image/png' };
+        const req = {
+          setTimeout: vi.fn(),
+          on: vi.fn().mockReturnThis(),
+          end: vi.fn(() => {
+            callback(res);
+            res.end(Buffer.from('legacy-icon'));
+          }),
+          destroy: vi.fn(),
+        };
+        return req;
+      });
+
+      const result = await storage.downloadAndStore(
+        'https://image.xboxlive.com/global/t.4d5307e6/ach/0/25',
+        'xbox', '1297580006', 'ach-360', 'icon',
+      );
+
+      expect(httpsRequestMock).toHaveBeenCalledTimes(1);
+      const [, options] = httpsRequestMock.mock.calls[0];
+      expect(options.rejectUnauthorized).toBe(false);
+      expect(options.headers['User-Agent']).toContain('Mozilla');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result).toContain('ach-360_icon_v6.webp');
+    });
+  });
+
+  describe('downloadAndStoreViaWget compatibility', () => {
+    it('downloads through Node without spawning wget', async () => {
+      const result = await storage.downloadAndStoreViaWget(
+        'https://example.com/icon.png',
+        'xbox', '12345', 'ach-2', 'icon',
+      );
+
+      expect(fetch).toHaveBeenCalled();
+      expect(result).toContain('ach-2_icon_v6.webp');
+    });
+  });
+
   describe('checkLocalFile', () => {
     it('returns undefined when directory does not exist', () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
@@ -165,6 +281,16 @@ describe('ImageStorage', () => {
       vi.mocked(fs.readdirSync).mockReturnValue(['game_icon.jpg'] as any);
       const result = storage.checkLocalFile('steam', '12345', 'game', 'icon');
       expect(result).toContain('game_icon.jpg');
+    });
+
+    it('ignores legacy unversioned Xbox achievement icon caches', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readdirSync).mockReturnValue(['ach-1_icon.webp'] as any);
+      expect(storage.checkLocalFile('xbox', '12345', 'ach-1', 'icon')).toBeUndefined();
+
+      vi.mocked(fs.readdirSync).mockReturnValue(['ach-1_icon_v6.webp'] as any);
+      const result = storage.checkLocalFile('xbox', '12345', 'ach-1', 'icon');
+      expect(result).toContain('ach-1_icon_v6.webp');
     });
 
     it('reports all cached game images for sync planning', () => {

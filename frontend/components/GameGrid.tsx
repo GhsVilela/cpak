@@ -8,6 +8,7 @@ import GameEditModal from './GameEditModal';
 import GameActionsSheet from './GameActionsSheet';
 import { apiClient } from '../services/apiClient';
 import type { ViewMode } from './ViewModeSelector';
+import { GamepadIcon } from './icons';
 
 interface Game {
   _id: string;
@@ -111,19 +112,34 @@ export default function GameGrid({ games, loading = false, emptyMessage = 'No ga
   ) : null;
 
   if (loading) {
+    const skeletonGrid =
+      viewMode === 'list'
+        ? 'space-y-2'
+        : viewMode === 'hero'
+          ? 'grid grid-cols-1 gap-3.5 md:grid-cols-2'
+          : 'grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7';
+
     return (
-      <div className={viewMode === 'list' ? 'space-y-2' : viewMode === 'hero' ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-4'}>
-        {[...Array(viewMode === 'hero' ? 4 : 12)].map((_, i) => (
+      <div className={skeletonGrid} aria-label="Loading games" aria-busy="true">
+        {[...Array(viewMode === 'hero' ? 4 : viewMode === 'list' ? 8 : 18)].map((_, i) => (
           <div
             key={i}
-            className="bg-gray-800 rounded-lg overflow-hidden animate-pulse"
+            className={`animate-pulse overflow-hidden border border-white/[0.04] bg-white/[0.035] ${
+              viewMode === 'list'
+                ? 'flex h-[68px] items-center gap-3 rounded-2xl p-3'
+                : viewMode === 'hero'
+                  ? 'aspect-[16/9] rounded-[20px] sm:aspect-[16/7]'
+                  : 'aspect-[2/3] rounded-[15px] sm:rounded-[18px]'
+            }`}
           >
-            <div className={viewMode === 'list' ? 'h-16' : viewMode === 'hero' ? 'aspect-[16/5]' : 'aspect-[2/3]'} style={{ backgroundColor: '#374151' }} />
-            {viewMode !== 'hero' && (
-              <div className="p-4 space-y-2">
-                <div className="h-4 bg-gray-700 rounded w-3/4" />
-                <div className="h-3 bg-gray-700 rounded w-1/2" />
-              </div>
+            {viewMode === 'list' && (
+              <>
+                <div className="h-11 w-11 shrink-0 rounded-xl bg-white/[0.055]" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-2/5 rounded-full bg-white/[0.07]" />
+                  <div className="h-2.5 w-1/4 rounded-full bg-white/[0.05]" />
+                </div>
+              </>
             )}
           </div>
         ))}
@@ -133,21 +149,11 @@ export default function GameGrid({ games, loading = false, emptyMessage = 'No ga
 
   if (games.length === 0) {
     return (
-      <div className="text-center py-12 text-gray-400">
-        <svg
-          className="w-16 h-16 mx-auto mb-4 text-gray-600"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
-          />
-        </svg>
-        <p className="text-lg">{emptyMessage}</p>
+      <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/[0.09] bg-white/[0.018] px-6 py-14 text-center sm:py-20">
+        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/[0.07] bg-white/[0.035] text-ink-subtle">
+          <GamepadIcon className="h-5 w-5" />
+        </span>
+        <p className="max-w-sm text-sm font-medium text-ink-muted">{emptyMessage}</p>
       </div>
     );
   }
@@ -175,7 +181,7 @@ export default function GameGrid({ games, loading = false, emptyMessage = 'No ga
   if (viewMode === 'hero') {
     return (
       <>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {games.map((game) => (
             <GameHeroCard
               key={game._id}
@@ -194,7 +200,11 @@ export default function GameGrid({ games, loading = false, emptyMessage = 'No ga
 
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-4">
+      {/* Phones use three true-square covers; density scales up with the viewport. */}
+      <div
+        data-testid="game-grid"
+        className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7"
+      >
         {games.map((game) => (
           <GameTile
             key={game._id}

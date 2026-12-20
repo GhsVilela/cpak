@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
+import { config } from '../utils/config.js';
+import { createSqliteBackupJobModel } from '../db/sqlite/backupJobModel.js';
 
 /**
  * Backup Job Status
@@ -106,4 +108,8 @@ backupJobSchema.index({ status: 1, createdAt: -1 });
 // TTL index for automatic expiration (MongoDB will auto-delete when expiresAt is reached)
 backupJobSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-export const BackupJob = mongoose.model<IBackupJob>('BackupJob', backupJobSchema);
+const MongoBackupJob = mongoose.model<IBackupJob>('BackupJob', backupJobSchema);
+
+export const BackupJob = config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteBackupJobModel() as typeof MongoBackupJob)
+  : MongoBackupJob;

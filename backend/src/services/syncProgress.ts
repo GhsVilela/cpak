@@ -109,6 +109,11 @@ export class SyncProgressTracker {
     this.message = operation.message || 'Preparing sync...';
   }
 
+  /** Current phase name, used for diagnostics and failure reporting. */
+  getPhase(): SyncPhase {
+    return this.phase;
+  }
+
   /** Base percentage contributed by all phases before `phase`. */
   private baseFor(phase: SyncPhase): number {
     let base = 0;

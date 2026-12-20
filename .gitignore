@@ -34,6 +34,9 @@ Thumbs.db
 
 # Testing
 coverage/
+playwright-report/
+test-results/
+blob-report/
 
 # Docker volumes (data persists in named volumes)
 data/
@@ -49,3 +52,18 @@ next-env.d.ts
 # Docker runtime data (keys, cached repos)
 docker/keys/
 docker/repos/
+
+# Desktop build artifacts
+desktop/node_modules/
+# Allow electron-builder resources (the root build/ rule would hide them)
+!desktop/build/
+!desktop/build/**
+desktop/dist/
+desktop/runtime/
+desktop/release/
+
+# Mobile build artifacts
+mobile/node_modules/
+mobile/android/
+mobile/.gradle/
+mobile/cpak-*.apk

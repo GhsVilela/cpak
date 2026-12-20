@@ -62,6 +62,13 @@ describe('Xbox page — app/xbox/page.tsx (T020)', () => {
       if (path.startsWith('/profiles')) {
         return Promise.resolve([mockXboxProfile]);
       }
+      if (path.includes('/games/summary')) {
+        return Promise.resolve({
+          totalCurrentGamerscore: 0,
+          totalAchievementsUnlocked: 0,
+          mythicAchievementsUnlocked: 0,
+        });
+      }
       if (path.startsWith('/games') || path.includes('platform=xbox')) {
         return Promise.resolve({
           data: mockXboxGames,
@@ -214,17 +221,17 @@ describe('Xbox page — app/xbox/page.tsx (T020)', () => {
   it('shows Mythic, Gamerscore and achievement totals with Xbox 360 splits', async () => {
     mockApiGet.mockImplementation((path: string) => {
       if (path.startsWith('/profiles')) return Promise.resolve([mockXboxProfile]);
-      if (path.includes('device=Xbox360')) {
-        return Promise.resolve({
-          data: mockXboxGames,
-          pagination: {
-            total: 2,
-            limit: 1,
-            offset: 0,
-            hasMore: false,
+      if (path.includes('/games/summary')) {
+        if (path.includes('device=Xbox360')) {
+          return Promise.resolve({
             totalCurrentGamerscore: 400,
             totalAchievementsUnlocked: 50,
-          },
+          });
+        }
+        return Promise.resolve({
+          totalCurrentGamerscore: 3400,
+          totalAchievementsUnlocked: 125,
+          mythicAchievementsUnlocked: 12,
         });
       }
       if (path.includes('/games')) {
@@ -232,12 +239,9 @@ describe('Xbox page — app/xbox/page.tsx (T020)', () => {
           data: mockXboxGames,
           pagination: {
             total: 2,
-            limit: 1,
+            limit: 100,
             offset: 0,
             hasMore: false,
-            totalCurrentGamerscore: 3400,
-            totalAchievementsUnlocked: 125,
-            mythicAchievementsUnlocked: 12,
           },
         });
       }

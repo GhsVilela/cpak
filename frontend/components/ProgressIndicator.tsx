@@ -40,34 +40,27 @@ export default function ProgressIndicator({
   showNumbers = true,
   className = '',
 }: ProgressIndicatorProps) {
-  // Ensure percentage is within 0-100
   const normalizedPercentage = Math.min(Math.max(percentage, 0), 100);
 
   return (
-    <div className={`space-y-2 ${className}`}>
-      {/* Label and status */}
-      <div className="flex justify-between items-center text-sm">
-        <span className="text-gray-300 font-medium">{label || status}</span>
+    <div className={`space-y-2.5 ${className}`}>
+      <div className="flex items-center justify-between gap-3 text-[13px]">
+        <span className="font-semibold text-ink">{label || status}</span>
         {showNumbers && (
-          <span className="text-gray-400">
+          <span className="tabular text-xs text-ink-subtle">
             {current.toLocaleString()} / {total.toLocaleString()}
           </span>
         )}
       </div>
 
-      {/* Progress bar */}
-      <div className="relative w-full h-2 bg-gray-700 rounded-full overflow-hidden">
+      <div className="progress-track h-2">
         <div
-          className="absolute top-0 left-0 h-full bg-gradient-to-r from-blue-500 to-blue-600 transition-all duration-300 ease-out rounded-full"
+          className="progress-fill h-full"
           style={{ width: `${normalizedPercentage}%` }}
-        >
-          {/* Animated shimmer effect */}
-          <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" />
-        </div>
+        />
       </div>
 
-      {/* Percentage */}
-      <div className="text-right text-sm text-gray-400">
+      <div className="tabular text-right text-xs text-ink-subtle">
         {normalizedPercentage.toFixed(1)}%
       </div>
     </div>

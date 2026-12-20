@@ -1,0 +1,21 @@
+{
+  "name": "cpak-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "author": "ghsvilela",
+  "license": "AGPL-3.0-only",
+  "description": "CPAK Android client for a self-hosted cpak server",
+  "scripts": {
+    "add:android": "cap add android",
+    "sync": "cap sync android",
+    "open:android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.9",
+    "@capacitor/core": "^7.6.9"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.9",
+    "typescript": "^5.9.3"
+  }
+}

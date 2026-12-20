@@ -10,6 +10,8 @@ vi.mock('../../../../src/utils/imageStorage.js', () => ({
   imageStorage: {
     checkLocalFile: checkLocalFileMock,
     checkLocalFiles: checkLocalFilesMock,
+    checkLocalFileAsync: checkLocalFileMock,
+    checkLocalFilesAsync: checkLocalFilesMock,
     downloadAndStore: downloadAndStoreMock,
     checkCachedGameImages: vi.fn().mockReturnValue({}),
   },

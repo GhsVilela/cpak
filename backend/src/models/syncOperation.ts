@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
+import { config } from '../utils/config.js';
+import { createSqliteSyncOperationModel } from '../db/sqlite/syncOperationModel.js';
 
 /**
  * Sync Operation Status
@@ -209,4 +211,8 @@ syncOperationSchema.index({ profileId: 1, createdAt: -1 });
 // Compound index for finding running/stuck operations
 syncOperationSchema.index({ status: 1, startedAt: 1 });
 
-export const SyncOperation = mongoose.model<ISyncOperation>('SyncOperation', syncOperationSchema);
+const MongoSyncOperation = mongoose.model<ISyncOperation>('SyncOperation', syncOperationSchema);
+
+export const SyncOperation = config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteSyncOperationModel() as typeof MongoSyncOperation)
+  : MongoSyncOperation;

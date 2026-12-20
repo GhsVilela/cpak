@@ -54,7 +54,7 @@ describe('GameListItem', () => {
     const user = userEvent.setup();
     render(<GameListItem game={mockGame} />);
     await user.click(screen.getByText('Half-Life 3'));
-    expect(pushMock).toHaveBeenCalledWith('/steam/game/12345?profileId=profile-1');
+    expect(pushMock).toHaveBeenCalledWith('/steam/game?id=12345&profileId=profile-1');
   });
 
   it('opens mobile actions without navigating', async () => {
@@ -85,7 +85,7 @@ describe('GameListItem', () => {
       await user.click(screen.getByText('Half-Life 3'));
 
       expect(pushMock).toHaveBeenCalledWith(
-        '/steam/game/12345?profileId=profile-1&returnTo=' +
+        '/steam/game?id=12345&profileId=profile-1&returnTo=' +
           encodeURIComponent('/steam/?profileId=profile-1&page=2'),
       );
     } finally {
