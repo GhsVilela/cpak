@@ -47,7 +47,7 @@ const CONTRAST_THRESHOLDS = [
   170, 172, 174, 176, 178, 180, 182, 184, 186, 188, 190, 192, 194, 196, 198, 200,
   202, 204, 206, 208, 210, 212, 214, 216, 218, 220, 222, 224, 226, 228, 230, 232,
 ] as const;
-const MIN_COMPONENT_AREA_RATIO = 0.0004;
+const MIN_COMPONENT_AREA_RATIO = 0.00005;
 const CLUSTER_GAP_RATIO = 0.05;
 const MAX_BADGE_WIDTH_RATIO = 0.85;
 const MAX_STABLE_BADGE_WIDTH_RATIO = 0.3;
@@ -285,6 +285,11 @@ function extractClusters(
 }
 
 function isValidBadgeCluster(cluster: Cluster, width: number, height: number): boolean {
+  // Foreground blobs touching the analysis border are usually background
+  // gradients or full-bleed artwork, not a compact badge on a wider canvas.
+  if (cluster.left <= 0 || cluster.top <= 0 || cluster.right >= width || cluster.bottom >= height) {
+    return false;
+  }
   const boxWidth = cluster.right - cluster.left;
   const boxHeight = cluster.bottom - cluster.top;
   if (boxWidth <= 0 || boxHeight <= 0) return false;
@@ -307,6 +312,18 @@ function intersectionOverUnion(a: Bounds, b: Bounds): number {
   return intersection / (areaA + areaB - intersection);
 }
 
+function isInsideCenterSquare(bounds: Bounds, width: number, height: number): boolean {
+  const side = Math.min(width, height);
+  const left = (width - side) / 2;
+  const top = (height - side) / 2;
+  return (
+    bounds.left >= left
+    && bounds.right <= left + side
+    && bounds.top >= top
+    && bounds.bottom <= top + side
+  );
+}
+
 function detectForegroundBounds(
   data: Buffer,
   width: number,
@@ -315,7 +332,9 @@ function detectForegroundBounds(
 ): Bounds | null {
   const diff = buildContrastMap(data, width, height, channels);
   const pixelCount = width * height;
-  const minArea = Math.max(8, Math.round(MIN_COMPONENT_AREA_RATIO * pixelCount));
+  // Keep small disconnected pieces (icon wings, numerals, rays) eligible to
+  // merge into the main badge instead of dropping them at higher thresholds.
+  const minArea = Math.max(2, Math.round(MIN_COMPONENT_AREA_RATIO * pixelCount));
   const gap = Math.max(2, Math.round(CLUSTER_GAP_RATIO * Math.min(width, height)));
 
   // Fast path for a compact foreground object on a uniform/matte background.
@@ -333,7 +352,9 @@ function detectForegroundBounds(
       isValidBadgeCluster(top, width, height)
       && top.area / lowest.foregroundCount >= DOMINANT_CLUSTER_RATIO
     ) {
-      return top;
+      // A detected foreground completely contained by the center square is
+      // internal artwork detail, not an off-center badge that needs moving.
+      return isInsideCenterSquare(top, width, height) ? null : top;
     }
   }
 
@@ -395,14 +416,17 @@ function detectForegroundBounds(
   }
   if (!bestGroup) return null;
 
-  // Union preserves trailing low-contrast parts (rays, outlines, numerals)
-  // while still excluding the earlier background blob thresholds.
-  return {
-    left: Math.min(...bestGroup.items.map((item) => item.left)),
-    top: Math.min(...bestGroup.items.map((item) => item.top)),
-    right: Math.max(...bestGroup.items.map((item) => item.right)),
-    bottom: Math.max(...bestGroup.items.map((item) => item.bottom)),
+  // Median bounds keep the badge centered while ignoring transient
+  // low-contrast background fragments that can briefly attach to one side of
+  // the stable group. Small disconnected pieces remain part of the merged
+  // cluster mask so they are still included in the measured bounds.
+  const bounds = {
+    left: medianEdge(bestGroup.items.map((item) => item.left)),
+    top: medianEdge(bestGroup.items.map((item) => item.top)),
+    right: medianEdge(bestGroup.items.map((item) => item.right)),
+    bottom: medianEdge(bestGroup.items.map((item) => item.bottom)),
   };
+  return isInsideCenterSquare(bounds, width, height) ? null : bounds;
 }
 
 function isUsefulAlphaBounds(bounds: Bounds, width: number, height: number): boolean {

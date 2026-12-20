@@ -201,6 +201,63 @@ describe('determineXboxIconCrop', () => {
     expect(decision.region).toEqual({ left: 420, top: 0, width: 1080, height: 1080 });
   });
 
+  it('keeps the center square when a compact bright detail sits inside poster artwork', async () => {
+    const png = await svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
+      <rect width="1920" height="1080" fill="#27221b"/>
+      <rect x="0" y="600" width="1920" height="480" fill="#4a4133"/>
+      <g fill="#3a3428">
+        <circle cx="240" cy="240" r="150"/><circle cx="1660" cy="340" r="180"/>
+        <rect x="520" y="120" width="300" height="220" transform="rotate(14 670 230)"/>
+      </g>
+      <rect x="1120" y="700" width="140" height="90" fill="#ffffff"/>
+      <path d="M1040 790 L1260 790 L1220 830 L1080 830 Z" fill="#e2e8f0"/>
+    </svg>`);
+
+    const decision = await determineXboxIconCrop(sharp, png, 1920, 1080);
+
+    expect(decision.strategy).toBe('extract');
+    expect(decision.region).toEqual({ left: 420, top: 0, width: 1080, height: 1080 });
+  });
+
+  it('keeps the center square when a foreground gradient blob touches the canvas border', async () => {
+    const png = await svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
+      <rect width="1920" height="1080" fill="#140f0d"/>
+      <path d="M0 120 L1150 120 L1150 860 L0 860 Z" fill="#3a2c16"/>
+      <circle cx="960" cy="540" r="230" fill="none" stroke="#9fffe0" stroke-width="30"/>
+      <path d="M960 400 L1060 700 L960 640 L860 700 Z" fill="none" stroke="#d8fff2" stroke-width="20"/>
+    </svg>`);
+
+    const decision = await determineXboxIconCrop(sharp, png, 1920, 1080);
+
+    expect(decision.strategy).toBe('extract');
+    expect(decision.region).toEqual({ left: 420, top: 0, width: 1080, height: 1080 });
+  });
+
+  it('centers a badge while keeping its small disconnected pieces', async () => {
+    const png = await svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
+      <rect width="1920" height="1080" fill="#0b151e"/>
+      <g stroke="#1d303d" stroke-width="12" fill="none">
+        <path d="M0 0 L1920 1080 M0 360 L1560 1080 M360 0 L1920 900 M0 720 L840 1080 M720 0 L1920 720 M0 108 L1920 1188 M1080 0 L0 1080 M1560 0 L0 960 M1920 180 L360 1080 M1200 0 L0 720 M1920 540 L840 1080 M480 0 L0 360"/>
+      </g>
+      <rect x="1340" y="650" width="90" height="90" fill="#2c3f4e"/>
+      <g fill="#f8fafc">
+        <path d="M1480 520 L1670 520 L1720 700 L1560 820 L1430 720 Z"/>
+        <rect x="1500" y="590" width="70" height="180" fill="#0b151e"/>
+        <rect x="1740" y="730" width="22" height="90"/>
+        <rect x="1490" y="840" width="45" height="32"/>
+        <rect x="1555" y="840" width="45" height="32"/>
+        <rect x="1620" y="840" width="45" height="32"/>
+      </g>
+    </svg>`);
+
+    const decision = await determineXboxIconCrop(sharp, png, 1920, 1080);
+
+    expect(decision.strategy).toBe('extract');
+    expectRegionToContain(decision.region, 1430, 520, 1762, 872);
+    expect(Math.abs(decision.region.left + decision.region.width / 2 - 1596)).toBeLessThanOrEqual(15);
+    expect(Math.abs(decision.region.top + decision.region.height / 2 - 696)).toBeLessThanOrEqual(15);
+  });
+
   it('keeps near-square Xbox 360 icons on the existing full-square crop', async () => {
     const png = await sharp({
       create: {

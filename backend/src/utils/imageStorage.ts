@@ -28,7 +28,7 @@ async function getSharp(): Promise<SharpFactory> {
 }
 
 const IMAGES_BASE_DIR = config.IMAGES_DIR;
-const XBOX_ICON_CROP_VERSION = 'v4';
+const XBOX_ICON_CROP_VERSION = 'v5';
 
 export type ImageType = 'icon' | 'iconGray' | 'grid' | 'header' | 'capsule' | 'hero';
 
