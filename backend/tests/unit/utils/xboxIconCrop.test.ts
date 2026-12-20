@@ -6,6 +6,16 @@ async function svgToPng(svg: string): Promise<Buffer> {
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
+async function rawToPng(
+  width: number,
+  height: number,
+  paint: (data: Buffer) => void,
+): Promise<Buffer> {
+  const data = Buffer.alloc(width * height * 3);
+  paint(data);
+  return sharp(data, { raw: { width, height, channels: 3 } }).png().toBuffer();
+}
+
 function expectRegionToContain(region: CropRegion, left: number, top: number, right: number, bottom: number): void {
   expect(region.left).toBeLessThanOrEqual(left);
   expect(region.left + region.width).toBeGreaterThanOrEqual(right);
@@ -231,6 +241,68 @@ describe('determineXboxIconCrop', () => {
 
     expect(decision.strategy).toBe('extract');
     expect(decision.region).toEqual({ left: 420, top: 0, width: 1080, height: 1080 });
+  });
+
+  it('keeps the center square for colorful full-bleed wallpapers with an off-center bright detail', async () => {
+    const png = await rawToPng(320, 180, (data) => {
+      for (let index = 0; index < data.length; index += 3) {
+        data[index] = 30;
+        data[index + 1] = 28;
+        data[index + 2] = 26;
+      }
+      let seed = 12345;
+      const random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let y = 35; y < 150; y++) {
+        for (let x = 25; x < 205; x++) {
+          const offset = (y * 320 + x) * 3;
+          data[offset] = Math.floor(random() * 256);
+          data[offset + 1] = Math.floor(random() * 256);
+          data[offset + 2] = Math.floor(random() * 256);
+        }
+      }
+      for (let y = 25; y < 48; y++) {
+        for (let x = 282; x < 307; x++) {
+          const offset = (y * 320 + x) * 3;
+          data[offset] = 255;
+          data[offset + 1] = 250;
+          data[offset + 2] = 240;
+        }
+      }
+    });
+
+    const decision = await determineXboxIconCrop(sharp, png, 320, 180);
+
+    expect(decision.strategy).toBe('extract');
+    expect(decision.region).toEqual({ left: 70, top: 0, width: 180, height: 180 });
+  });
+
+  it('keeps the center square when a dark full-bleed scene has an off-center wide watermark', async () => {
+    const png = await rawToPng(320, 180, (data) => {
+      for (let y = 0; y < 180; y++) {
+        for (let x = 0; x < 320; x++) {
+          const offset = (y * 320 + x) * 3;
+          data[offset] = 22 + Math.floor((x / 320) * 10);
+          data[offset + 1] = 24 + Math.floor((y / 180) * 8);
+          data[offset + 2] = 28;
+        }
+      }
+      for (let y = 157; y < 173; y++) {
+        for (let x = 12; x < 84; x++) {
+          const offset = (y * 320 + x) * 3;
+          data[offset] = 220;
+          data[offset + 1] = 40;
+          data[offset + 2] = 30;
+        }
+      }
+    });
+
+    const decision = await determineXboxIconCrop(sharp, png, 320, 180);
+
+    expect(decision.strategy).toBe('extract');
+    expect(decision.region).toEqual({ left: 70, top: 0, width: 180, height: 180 });
   });
 
   it('centers a badge while keeping its small disconnected pieces', async () => {

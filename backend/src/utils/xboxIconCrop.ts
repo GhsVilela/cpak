@@ -50,6 +50,9 @@ const CONTRAST_THRESHOLDS = [
 const MIN_COMPONENT_AREA_RATIO = 0.00005;
 const CLUSTER_GAP_RATIO = 0.05;
 const MAX_BADGE_WIDTH_RATIO = 0.85;
+const MAX_BADGE_ASPECT_RATIO = 2.4;
+const FULL_BLEED_MIN_UNIQUE_COLORS = 240;
+const FULL_BLEED_MIN_ENTROPY = 3.5;
 const MAX_STABLE_BADGE_WIDTH_RATIO = 0.3;
 const MAX_BADGE_HEIGHT_RATIO = 0.9;
 const MAX_BADGE_BBOX_AREA_RATIO = 0.6;
@@ -293,6 +296,8 @@ function isValidBadgeCluster(cluster: Cluster, width: number, height: number): b
   const boxWidth = cluster.right - cluster.left;
   const boxHeight = cluster.bottom - cluster.top;
   if (boxWidth <= 0 || boxHeight <= 0) return false;
+  // Watermarks and logos can be wide, but achievement badges are compact.
+  if (boxWidth > boxHeight * MAX_BADGE_ASPECT_RATIO) return false;
   if (boxWidth / width > MAX_BADGE_WIDTH_RATIO) return false;
   if (boxHeight / height > MAX_BADGE_HEIGHT_RATIO) return false;
   const boxAreaRatio = (boxWidth * boxHeight) / (width * height);
@@ -324,12 +329,41 @@ function isInsideCenterSquare(bounds: Bounds, width: number, height: number): bo
   );
 }
 
+function looksLikeFullBleedArtwork(
+  data: Buffer,
+  width: number,
+  height: number,
+  channels: number,
+): boolean {
+  const pixelCount = width * height;
+  const bins = new Uint32Array(4096);
+  let unique = 0;
+  for (let index = 0; index < pixelCount; index++) {
+    const offset = index * channels;
+    const key = ((data[offset] >> 4) << 8) | ((data[offset + 1] >> 4) << 4) | (data[offset + 2] >> 4);
+    if (bins[key] === 0) unique++;
+    bins[key]++;
+  }
+  if (unique < FULL_BLEED_MIN_UNIQUE_COLORS) return false;
+  let entropy = 0;
+  for (const count of bins) {
+    if (count === 0) continue;
+    const probability = count / pixelCount;
+    entropy -= probability * Math.log2(probability);
+  }
+  return entropy >= FULL_BLEED_MIN_ENTROPY;
+}
+
 function detectForegroundBounds(
   data: Buffer,
   width: number,
   height: number,
   channels: number,
 ): Bounds | null {
+  // Photo-like wallpapers fill the whole canvas with rich color variation.
+  // Treat them like full-bleed artwork instead of cropping a highlight,
+  // watermark or other internal detail as if it were an off-center badge.
+  if (looksLikeFullBleedArtwork(data, width, height, channels)) return null;
   const diff = buildContrastMap(data, width, height, channels);
   const pixelCount = width * height;
   // Keep small disconnected pieces (icon wings, numerals, rays) eligible to
@@ -426,6 +460,9 @@ function detectForegroundBounds(
     right: medianEdge(bestGroup.items.map((item) => item.right)),
     bottom: medianEdge(bestGroup.items.map((item) => item.bottom)),
   };
+  const boxWidth = bounds.right - bounds.left;
+  const boxHeight = bounds.bottom - bounds.top;
+  if (boxWidth > boxHeight * MAX_BADGE_ASPECT_RATIO) return null;
   return isInsideCenterSquare(bounds, width, height) ? null : bounds;
 }
 
