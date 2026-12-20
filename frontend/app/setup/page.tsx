@@ -10,6 +10,7 @@ import {
   EyeOffIcon,
   PlatformMark,
 } from '../../components/icons';
+import PlayStationNpssoHelp from '../../components/PlayStationNpssoHelp';
 
 type Platform = 'steam' | 'xbox' | 'playstation';
 type XboxAuthMode = 'none' | 'device_code' | 'auth_code';
@@ -30,7 +31,6 @@ interface XboxDeviceFlow {
 }
 
 const VALID_PLATFORMS: Platform[] = ['steam', 'xbox', 'playstation'];
-const NPSSO_HELPER_BOOKMARKLET = "javascript:(async()=>{try{const r=await fetch('https://ca.account.sony.com/api/v1/ssocookie',{credentials:'include'});const j=await r.json();prompt('Copy your NPSSO token:',j.npsso||JSON.stringify(j));}catch(e){alert('Could not read NPSSO. Sign in to PlayStation first.');}})()";
 
 function SetupPageContent() {
   const searchParams = useSearchParams();
@@ -57,7 +57,6 @@ function SetupPageContent() {
   // PlayStation form state
   const [npssoToken, setNpssoToken] = useState('');
   const [showNpssoToken, setShowNpssoToken] = useState(false);
-  const [npssoHelperCopied, setNpssoHelperCopied] = useState(false);
 
   // Xbox OAuth config check
   const [xboxAuthMode, setXboxAuthMode] = useState<XboxAuthMode>('none');
@@ -308,16 +307,6 @@ function SetupPageContent() {
       setError(err instanceof Error ? err.message : 'Failed to start Xbox authentication');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const copyNpssoHelper = async () => {
-    try {
-      await navigator.clipboard.writeText(NPSSO_HELPER_BOOKMARKLET);
-      setNpssoHelperCopied(true);
-      setTimeout(() => setNpssoHelperCopied(false), 2500);
-    } catch {
-      setError('Could not copy the helper. You can still follow the steps below.');
     }
   };
 
@@ -703,32 +692,7 @@ function SetupPageContent() {
               </div>
             </div>
 
-            <div className="notice">
-              <div className="min-w-0 space-y-2">
-                <p className="font-semibold text-ink">How to get your NPSSO token:</p>
-                <ol className="list-inside list-decimal space-y-1.5">
-                  <li>Sign in to <a href="https://store.playstation.com" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">store.playstation.com</a></li>
-                  <li>Visit <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener noreferrer" className="font-medium text-page-accent hover:underline">ca.account.sony.com/api/v1/ssocookie</a></li>
-                  <li>Copy the <code className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-ink">npsso</code> value from the JSON response</li>
-                </ol>
-                <p className="pt-1 text-[11px] leading-relaxed text-ink-subtle">
-                  The NPSSO token expires in ~24 hours but will be exchanged for a longer-lived OAuth token (~60 days) during setup.
-                </p>
-                <div className="space-y-2 border-t border-white/[0.06] pt-3">
-                  <p className="text-[11px] leading-relaxed text-ink-subtle">
-                    Optional: copy the helper bookmarklet, save it as a browser bookmark, and click it while on a
-                    PlayStation page.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={copyNpssoHelper}
-                    className="btn btn-secondary w-full text-xs"
-                  >
-                    {npssoHelperCopied ? 'Helper copied to clipboard' : 'Copy NPSSO helper bookmarklet'}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <PlayStationNpssoHelp onError={setError} />
 
             <div className="notice notice-warning">
               <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />

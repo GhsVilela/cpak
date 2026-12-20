@@ -68,6 +68,14 @@ test.describe('Edit Profile page', () => {
     await expect(page.getByRole('heading', { name: 'Edit Profile' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Token' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Import Backup' })).toBeVisible();
+    await expect(page.getByText('How to get a new NPSSO token:')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'store.playstation.com' })).toHaveAttribute(
+      'href',
+      'https://store.playstation.com/',
+    );
+    await expect(
+      page.getByRole('link', { name: 'ca.account.sony.com/api/v1/ssocookie' }),
+    ).toHaveAttribute('href', 'https://ca.account.sony.com/api/v1/ssocookie');
 
     const token = page.locator('#npssoToken');
     const saveToken = page.getByRole('button', { name: 'Save Token' });

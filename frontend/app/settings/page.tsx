@@ -58,8 +58,8 @@ interface ConfiguredState {
 
 const platformColors = {
   steam: 'var(--steam-accent)',
-  xbox: '#107c10',
-  playstation: '#003791',
+  xbox: 'var(--xbox-accent)',
+  playstation: 'var(--playstation-accent)',
 };
 
 const platformNames = {
@@ -1039,8 +1039,7 @@ export default function SettingsPage() {
             className="text-[var(--xbox-accent)] hover:underline"
           >
             entra.microsoft.com
-          </a>
-          . See the <a href="/xbox-guide" className="text-[var(--xbox-accent)] hover:underline">Setup Guide</a> for step-by-step instructions.
+          </a>.
         </p>
 
         <div className="mb-4 space-y-1 rounded-xl border border-white/[0.06] bg-white/[0.022] p-3.5 text-xs text-ink-muted">
@@ -1383,7 +1382,6 @@ export default function SettingsPage() {
                     <span
                       className="px-3 py-1 rounded-full text-sm font-semibold whitespace-nowrap"
                       style={{
-                        backgroundColor: `${platformColors[profile.platform]}20`,
                         color: platformColors[profile.platform],
                         border: `1px solid ${platformColors[profile.platform]}`,
                       }}

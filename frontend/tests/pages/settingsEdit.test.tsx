@@ -198,6 +198,14 @@ describe('Settings Edit page — PlayStation profile', () => {
     expect(screen.getByRole('heading', { name: /import backup/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/npsso token/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/steam api key/i)).toBeNull();
+    expect(screen.getByText(/how to get a new npsso token/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /store\.playstation\.com/i })).toHaveAttribute(
+      'href',
+      'https://store.playstation.com/',
+    );
+    expect(
+      screen.getByRole('link', { name: /ca\.account\.sony\.com\/api\/v1\/ssocookie/i }),
+    ).toHaveAttribute('href', 'https://ca.account.sony.com/api/v1/ssocookie');
   });
 
   it('does not navigate away after saving the token', async () => {

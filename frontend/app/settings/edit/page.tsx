@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../../services/apiClient';
 import TrophyBackupImportSection from '../../../components/TrophyBackupImportSection';
+import PlayStationNpssoHelp from '../../../components/PlayStationNpssoHelp';
 import { ChevronLeftIcon, PlatformMark } from '../../../components/icons';
 
 interface Profile {
@@ -398,18 +399,12 @@ function EditProfilePageContent() {
                   )}
                 </div>
                 <p className="field-hint">
-                  Paste a fresh NPSSO token to re-authenticate your PlayStation account. Get one from{' '}
-                  <a
-                    href="https://ca.account.sony.com/api/v1/ssocookie"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-page-accent hover:text-blue-300"
-                  >
-                    Sony SSO Cookie
-                  </a>
-                  . Leave empty to keep existing credentials.
+                  Paste a fresh NPSSO token to re-authenticate your PlayStation account. Leave empty to keep
+                  existing credentials.
                 </p>
               </div>
+
+              <PlayStationNpssoHelp onError={(message) => setNpssoStatus({ type: 'error', message })} />
 
               {npssoStatus && (
                 <div
