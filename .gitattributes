@@ -1,0 +1,23 @@
+# Normalize line endings: text files are stored with LF in the repository
+# and checked out as LF, regardless of platform (PowerShell, WSL, Linux, macOS).
+* text=auto eol=lf
+
+# Keep binary assets untouched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.apk binary
+*.exe binary
+*.pem binary
+*.key binary
+*.keystore binary
