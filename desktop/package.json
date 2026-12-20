@@ -28,7 +28,7 @@
     "@types/node": "^22.20.8",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "@electron/asar": "^4.3.4",
