@@ -16,9 +16,9 @@ Achievements are more than just a game feature, they're memories. CPAK is a self
 <table>
   <tr>
     <td width="50%">
-      <img src="images/showcase-steam-library.png" alt="Steam library with stats, filters, view modes and game grid" />
+      <img src="images/showcase-steam-library.png" alt="Steam library in grid view with stats, filters, view modes and 2:3 cover art" />
       <br />
-      <sub><strong>Steam Library</strong> — completion stats, filters, view modes and cached cover art.</sub>
+      <sub><strong>Steam Library</strong> — grid view with completion stats, filters and cached cover art.</sub>
     </td>
     <td width="50%">
       <img src="images/showcase-steam-game.png" alt="Steam game details with grouped achievements, rarity and unlock history" />
@@ -33,9 +33,9 @@ Achievements are more than just a game feature, they're memories. CPAK is a self
       <sub><strong>Xbox Library</strong> — gamerscore, Xbox 360 stats, Mythic tracking and Hero view.</sub>
     </td>
     <td width="50%">
-      <img src="images/showcase-playstation-library.png" alt="PlayStation library with platinum, gold, silver and bronze trophy stats" />
+      <img src="images/showcase-playstation-library.png" alt="PlayStation library in list view with platinum, gold, silver and bronze trophy tracking" />
       <br />
-      <sub><strong>PlayStation Library</strong> — platinum, gold, silver and bronze trophy tracking.</sub>
+      <sub><strong>PlayStation Library</strong> — list view with platinum, gold, silver and bronze trophy tracking.</sub>
     </td>
   </tr>
   <tr>
