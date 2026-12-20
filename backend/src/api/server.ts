@@ -1,6 +1,7 @@
 import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { config, getApiHost, getApiPort, getAllowedOrigins } from '../utils/config.js';
@@ -77,6 +78,14 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     limits: {
       fileSize: 1024 * 1024 * 500, // 500 MB max file size
     },
+  });
+
+  // Apply a baseline rate limit to all routes; sensitive/expensive routes
+  // below override this with stricter per-route limits.
+  await fastify.register(rateLimit, {
+    global: true,
+    max: 2000,
+    timeWindow: '1 minute',
   });
 
   const useSqlite = config.CPAK_STORAGE === 'sqlite';

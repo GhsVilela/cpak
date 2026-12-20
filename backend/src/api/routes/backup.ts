@@ -112,7 +112,7 @@ async function cleanupRestoreTempFiles(
   try {
     await fs.promises.rm(tempZipPath, { force: true });
   } catch (err) {
-    logger.warn({ err, jobId, tempZipPath }, '[Restore] Failed to remove temporary zip file');
+    logger.warn({ jobId }, '[Restore] Failed to remove temporary zip file');
   }
   try {
     // Windows can briefly keep extracted files locked (antivirus/indexer); retry removal.
@@ -123,7 +123,7 @@ async function cleanupRestoreTempFiles(
       retryDelay: 200,
     });
   } catch (err) {
-    logger.warn({ err, jobId, tempExtractPath }, '[Restore] Failed to remove temporary extraction directory');
+    logger.warn({ jobId }, '[Restore] Failed to remove temporary extraction directory');
   }
 }
 
@@ -502,7 +502,7 @@ async function createBackupInBackground(jobId: string) {
 
     // Create backup directory if needed
     if (!fs.existsSync(BACKUP_TEMP_DIR)) {
-      logger.info({ dir: BACKUP_TEMP_DIR }, 'Creating backup directory');
+      logger.info('Creating backup directory');
       fs.mkdirSync(BACKUP_TEMP_DIR, { recursive: true, mode: 0o755 });
     }
 
@@ -638,7 +638,7 @@ async function createBackupInBackground(jobId: string) {
       // Clean up partial backup file if it exists
       const backupJob = await BackupJob.findById(jobId);
       if (backupJob && backupJob.filePath && fs.existsSync(backupJob.filePath)) {
-        logger.info({ jobId, filePath: backupJob.filePath }, '[Backup] Cleaning up partial backup file');
+        logger.info({ jobId }, '[Backup] Cleaning up partial backup file');
         fs.unlinkSync(backupJob.filePath);
       }
       
@@ -876,7 +876,7 @@ export async function startRestore(
     restoreJob.uploadedFileSize = stats.size;
     await restoreJob.save();
     
-    logger.info({ jobId, tempZipPath, fileSize: stats.size }, '[Restore] File saved to disk');
+    logger.info({ jobId, fileSize: stats.size }, '[Restore] File saved to disk');
     
     // Start background job with file path
     const savedZipPath = tempZipPath;
@@ -1063,7 +1063,7 @@ export async function cancelRestore(
  * T043-T049: RestoreJob integration with SSE progress broadcasting
  */
 async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
-  logger.info({ jobId, tempZipPath }, '[Restore] Background function called');
+  logger.info({ jobId }, '[Restore] Background function called');
   
   try {
     // Load RestoreJob record

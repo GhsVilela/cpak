@@ -1,8 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import * as crypto from 'crypto';
-import * as http from 'http';
-import * as https from 'https';
 import type sharp from 'sharp';
 import { logger } from './logger.js';
 import { config } from './config.js';
@@ -103,7 +100,7 @@ export class ImageStorage {
       // below would be skipped, causing unnecessary re-downloads every sync.
       const existingPath = await this.checkLocalFileAsync(platform, gameId, achievementId, imageType);
       if (existingPath) {
-        logger.debug({ existingPath, platform, gameId, achievementId, imageType }, 'Image already cached locally, skipping download');
+        logger.debug({ platform, gameId, achievementId, imageType }, 'Image already cached locally, skipping download');
         return existingPath;
       }
 
@@ -135,7 +132,7 @@ export class ImageStorage {
         const filePath = path.join(gameDir, filename);
         if (await this.fileExists(filePath)) {
           const relativePath = this.getRelativePath(filePath);
-          logger.debug({ filePath, relativePath, platform, gameId, imageType }, 'Image already exists, returning cached path');
+          logger.debug({ platform, gameId, imageType }, 'Image already exists, returning cached path');
           return relativePath;
         }
       }
@@ -327,7 +324,7 @@ export class ImageStorage {
       // Check if file already exists (for the extension-less URL path, checked here after fetch)
       if (await this.fileExists(filePath)) {
         const relativePath = this.getRelativePath(filePath);
-        logger.debug({ filePath, relativePath, platform, gameId, imageType }, 'Image already exists, returning cached path');
+        logger.debug({ platform, gameId, imageType }, 'Image already exists, returning cached path');
         return relativePath;
       }
 
@@ -337,7 +334,7 @@ export class ImageStorage {
       }
 
       const relativePath = this.getRelativePath(filePath);
-      logger.debug({ url, filePath, relativePath }, 'Image downloaded and stored');
+      logger.debug({ url }, 'Image downloaded and stored');
       return relativePath;
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -407,19 +404,13 @@ export class ImageStorage {
   }
 
   /**
-   * Perform a single image HTTP request. Normal URLs use global fetch; the
-   * legacy image.xboxlive.com CDN host is fetched through node:https with
-   * certificate verification disabled for that host only.
+   * Perform a single image HTTP request using the platform fetch implementation.
    */
   private async requestImage(
     url: string,
     headers: Record<string, string>,
     timeoutMs: number,
   ): Promise<ImageDownloadResponse> {
-    if (this.shouldSkipTlsVerification(url)) {
-      return this.requestImageViaNodeHttps(url, headers, timeoutMs);
-    }
-
     const response = await fetch(url, {
       headers,
       signal: AbortSignal.timeout(timeoutMs),
@@ -431,77 +422,6 @@ export class ImageStorage {
       contentType: response.headers.get('content-type') ?? '',
       getBody: async () => Buffer.from(await response.arrayBuffer()),
     };
-  }
-
-  private shouldSkipTlsVerification(url: string): boolean {
-    try {
-      // image.xboxlive.com uses a legacy certificate that doesn't match its
-      // hostname (Xbox 360 achievement icons are served from here). Scoped to
-      // this exact host only.
-      return new URL(url).hostname.toLowerCase() === 'image.xboxlive.com';
-    } catch {
-      return false;
-    }
-  }
-
-  private async requestImageViaNodeHttps(
-    url: string,
-    headers: Record<string, string>,
-    timeoutMs: number,
-    redirectDepth = 0,
-  ): Promise<ImageDownloadResponse> {
-    const target = new URL(url);
-    const skipTlsVerify = target.protocol === 'https:' && this.shouldSkipTlsVerification(url);
-
-    return new Promise<ImageDownloadResponse>((resolve, reject) => {
-      const onResponse = (res: http.IncomingMessage) => {
-        const status = res.statusCode ?? 0;
-        const location = res.headers.location;
-        if (status >= 300 && status < 400 && location && redirectDepth < 5) {
-          res.resume();
-          const nextUrl = new URL(location, target).toString();
-          const nextHost = new URL(nextUrl).hostname.toLowerCase();
-          const nextHeaders = nextHost === target.hostname.toLowerCase()
-            ? headers
-            : Object.fromEntries(
-                Object.entries(headers).filter(([key]) => key.toLowerCase() !== 'authorization'),
-              );
-          resolve(this.requestImageViaNodeHttps(nextUrl, nextHeaders, timeoutMs, redirectDepth + 1));
-          return;
-        }
-
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer | string) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-        res.on('end', () => {
-          const body = Buffer.concat(chunks);
-          resolve({
-            ok: status >= 200 && status < 300,
-            status,
-            statusText: res.statusMessage ?? '',
-            contentType: String(res.headers['content-type'] ?? ''),
-            getBody: async () => body,
-          });
-        });
-        res.on('error', reject);
-      };
-
-      const options = {
-        method: 'GET',
-        headers,
-        ...(skipTlsVerify ? { rejectUnauthorized: false } : {}),
-      };
-      const req = target.protocol === 'https:'
-        ? https.request(target, options, onResponse)
-        : http.request(target, options, onResponse);
-
-      req.setTimeout(timeoutMs, () => {
-        req.destroy(new Error(`Request timeout after ${timeoutMs}ms`));
-      });
-      req.on('error', reject);
-      req.end();
-    });
   }
 
   /**

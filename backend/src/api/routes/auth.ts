@@ -209,7 +209,9 @@ export async function steamAuthRoutes(fastify: FastifyInstance) {
    * Returns a Steam OpenID login URL. This only authenticates the user and
    * returns their SteamID64; a Steam Web API key is still required for sync.
    */
-  fastify.get('/start', async (
+  fastify.get<{ Querystring: { redirectTo?: string } }>('/start', {
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+  }, async (
     req: FastifyRequest<{ Querystring: { redirectTo?: string } }>,
     reply: FastifyReply,
   ) => {
@@ -528,7 +530,9 @@ export async function xboxAuthRoutes(fastify: FastifyInstance) {
    * Manually trigger token refresh for an Xbox profile.
    * Returns 401 with authUrl when authorization-code re-authentication is available.
    */
-  fastify.post('/refresh', async (
+  fastify.post('/refresh', {
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+  }, async (
     req: FastifyRequest,
     reply: FastifyReply,
   ) => {

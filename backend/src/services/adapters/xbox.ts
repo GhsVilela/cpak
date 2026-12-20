@@ -1470,11 +1470,13 @@ export class XboxAdapter {
         }
 
         // GS4 (Xbox 360) achievement icons are served from a public CDN without authentication:
-        //   https://image.xboxlive.com/global/t.<titleIdHex>/ach/0/<imageIdHex>
+        //   http://image.xboxlive.com/global/t.<titleIdHex>/ach/0/<imageIdHex>
+        // The legacy host does not present a valid certificate for its hostname, so it is
+        // fetched over plain HTTP (these are public, non-authenticated icon assets).
         // titleIdHex = decimal titleId converted to lowercase hex.
         // imageIdHex = decimal imageId (from the `imageId` or `tileId` field) converted to lowercase hex.
         // Example: titleId=1297580006 → 4d5307e6, imageId=37 → 25
-        //   → https://image.xboxlive.com/global/t.4d5307e6/ach/0/25
+        //   → http://image.xboxlive.com/global/t.4d5307e6/ach/0/25
         // If the API unexpectedly returns a full URL in one of the URL fields, prefer that.
         let iconUrl: string | undefined = ach.imageUrl ?? ach.unlockedImageUrl ?? ach.lockedImageUrl;
         if (!iconUrl) {
@@ -1487,7 +1489,7 @@ export class XboxAdapter {
             if (!isNaN(imageIdNum) && !isNaN(titleIdNum)) {
               const titleIdHex = titleIdNum.toString(16);
               const imageIdHex = imageIdNum.toString(16);
-              iconUrl = `https://image.xboxlive.com/global/t.${titleIdHex}/ach/0/${imageIdHex}`;
+              iconUrl = `http://image.xboxlive.com/global/t.${titleIdHex}/ach/0/${imageIdHex}`;
             }
           }
         }
@@ -1814,9 +1816,10 @@ export class XboxAdapter {
    * returned unchanged.
    */
   private addMSCDNSize(url: string): string {
-    if (!url || !url.includes('store-images.s-microsoft.com')) return url;
+    if (!url) return url;
     try {
       const u = new URL(url);
+      if (u.hostname.toLowerCase() !== 'store-images.s-microsoft.com') return url;
       u.searchParams.set('w', '600');
       u.searchParams.set('h', '900');
       return u.toString();

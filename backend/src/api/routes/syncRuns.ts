@@ -66,8 +66,12 @@ export async function getSyncRunById(
 
 export async function syncRunsRoutes(fastify: FastifyInstance) {
   // GET /api/sync/runs?profileId=...&limit=20
-  fastify.get<{ Querystring: SyncRunsQuery }>('/runs', getSyncRuns);
+  fastify.get<{ Querystring: SyncRunsQuery }>('/runs', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+  }, getSyncRuns);
 
   // GET /api/sync/runs/:id - Get specific sync run
-  fastify.get<{ Params: { id: string } }>('/runs/:id', getSyncRunById);
+  fastify.get<{ Params: { id: string } }>('/runs/:id', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+  }, getSyncRunById);
 }

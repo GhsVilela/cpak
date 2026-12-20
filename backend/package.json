@@ -14,8 +14,9 @@
     "test:coverage": "node --require ./polyfill.cjs node_modules/vitest/vitest.mjs run --coverage"
   },
   "dependencies": {
-    "@fastify/cors": "^10.1.0",
-    "@fastify/multipart": "^9.4.0",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/rate-limit": "^11.3.0",
     "@types/node-cron": "^3.0.11",
     "@xboxreplay/xboxlive-auth": "^5.1.0",
     "archiver": "^8.0.0",
@@ -23,8 +24,8 @@
     "mingo": "^7.2.8",
     "mongoose": "^9.13.6",
     "node-cron": "^4.6.0",
-    "p-limit": "^6.2.0",
-    "pino": "^9.14.0",
+    "p-limit": "^7.3.3",
+    "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
     "psn-api": "^2.18.1",
     "sharp": "^0.35.6",
@@ -34,18 +35,19 @@
   },
   "devDependencies": {
     "@types/archiver": "^8.0.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "@types/sql.js": "^1.16.1",
     "@types/unzipper": "^0.10.11",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.76.0",
-    "@vitest/coverage-istanbul": "^4.1.12",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitest/coverage-istanbul": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "mongodb-memory-server": "^12.1.0",
     "tsx": "^4.23.16",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "readdir-glob": "^4.0.0"

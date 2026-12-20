@@ -62,18 +62,31 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
     }
 
     setError('');
-    const previewUrl = URL.createObjectURL(file);
-
     if (type === 'icon') {
       setIconFile(file);
-      setIconPreview(previewUrl);
     } else if (type === 'hero') {
       setHeroFile(file);
-      setHeroPreview(previewUrl);
     } else {
       setCapsuleFile(file);
-      setCapsulePreview(previewUrl);
     }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) {
+        setError('Please select a valid image file');
+        return;
+      }
+      const previewUrl = reader.result;
+      if (type === 'icon') {
+        setIconPreview(previewUrl);
+      } else if (type === 'hero') {
+        setHeroPreview(previewUrl);
+      } else {
+        setCapsulePreview(previewUrl);
+      }
+    };
+    reader.onerror = () => setError('Failed to read image file');
+    reader.readAsDataURL(file);
   };
 
   const getImageUrl = (imagePath?: string) => {
