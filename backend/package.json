@@ -23,7 +23,7 @@
     "mingo": "^7.2.8",
     "mongoose": "^9.13.6",
     "node-cron": "^4.6.0",
-    "p-limit": "^6.2.0",
+    "p-limit": "^7.3.3",
     "pino": "^9.14.0",
     "pino-pretty": "^13.2.0",
     "psn-api": "^2.18.1",
