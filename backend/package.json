@@ -44,7 +44,7 @@
     "eslint": "^10.17.0",
     "mongodb-memory-server": "^12.1.0",
     "tsx": "^4.23.16",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   },
   "overrides": {
