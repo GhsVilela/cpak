@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { getImageUrl } from '../services/imageUrl';
+import { getImageUrl as getResolvedImageUrl } from '../services/imageUrl';
 
 interface Game {
   _id: string;
@@ -63,23 +63,36 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
     }
 
     setError('');
-    const previewUrl = URL.createObjectURL(file);
-
     if (type === 'icon') {
       setIconFile(file);
-      setIconPreview(previewUrl);
     } else if (type === 'hero') {
       setHeroFile(file);
-      setHeroPreview(previewUrl);
     } else {
       setCapsuleFile(file);
-      setCapsulePreview(previewUrl);
     }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) {
+        setError('Please select a valid image file');
+        return;
+      }
+      const previewUrl = reader.result;
+      if (type === 'icon') {
+        setIconPreview(previewUrl);
+      } else if (type === 'hero') {
+        setHeroPreview(previewUrl);
+      } else {
+        setCapsulePreview(previewUrl);
+      }
+    };
+    reader.onerror = () => setError('Failed to read image file');
+    reader.readAsDataURL(file);
   };
 
-  const resolveImageUrl = (imagePath?: string) => {
+  const getImageUrl = (imagePath?: string) => {
     if (!imagePath) return null;
-    return getImageUrl(imagePath) ?? null;
+    return getResolvedImageUrl(imagePath) ?? null;
   };
 
   const handleDeleteImage = (type: 'icon' | 'hero' | 'capsule') => {
@@ -135,14 +148,14 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
   };
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-4 backdrop-blur-sm sm:items-center" onClick={onClose}>
       <div
-        className="bg-gray-900 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6"
+        className="panel max-h-[90dvh] w-full max-w-2xl overflow-y-auto !rounded-[24px] p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold text-white">Edit Game</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-white transition" aria-label="Close">
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="section-title text-lg">Edit Game</h2>
+          <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full text-ink-subtle transition hover:bg-white/[0.06] hover:text-ink" aria-label="Close">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -150,43 +163,43 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
         </div>
 
         {/* Title edit */}
-        <div className="mb-6">
-          <label className="block text-sm text-gray-400 mb-2">Display Title</label>
+        <div className="mb-5">
+          <label className="field-label">Display Title</label>
           <div className="flex gap-2">
             <input
               type="text"
               value={customTitle}
               onChange={(e) => setCustomTitle(e.target.value)}
-              className="flex-1 px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm focus:outline-none focus:border-indigo-500 transition"
+              className="field flex-1"
             />
             {customTitle !== game.title && (
               <button
                 onClick={handleResetTitle}
-                className="px-3 py-2 text-xs bg-gray-700 text-gray-300 rounded-lg hover:bg-gray-600 transition"
+                className="btn btn-secondary btn-sm"
                 title="Reset to original title"
               >
                 Reset
               </button>
             )}
           </div>
-          <p className="text-xs text-gray-500 mt-1">Original: {game.title}</p>
+          <p className="field-hint">Original: {game.title}</p>
         </div>
 
         {/* Image previews and uploads */}
-        <div className="space-y-4 mb-6">
+        <div className="space-y-4 mb-5">
           {/* Icon */}
           <div>
-            <label className="block text-sm text-gray-400 mb-2">Icon (64×64)</label>
+            <label className="field-label">Icon (64×64)</label>
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 bg-gray-800 rounded overflow-hidden flex-shrink-0">
+              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.035]">
                 {deletedImages.has('icon') ? (
-                  <div className="w-full h-full flex items-center justify-center text-red-400 text-xs">Deleted</div>
+                  <div className="w-full h-full flex items-center justify-center text-rose-300 text-xs">Deleted</div>
                 ) : iconPreview ? (
                   <img src={iconPreview} alt="Icon preview" className="w-full h-full object-cover" />
-                ) : resolveImageUrl(game.iconImagePath) ? (
-                  <img src={resolveImageUrl(game.iconImagePath)!} alt="Current icon" className="w-full h-full object-cover" />
+                ) : getImageUrl(game.iconImagePath) ? (
+                  <img src={getImageUrl(game.iconImagePath)!} alt="Current icon" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-600 text-2xl font-bold">
+                  <div className="w-full h-full flex items-center justify-center text-ink-subtle text-2xl font-bold">
                     {game.title[0]}
                   </div>
                 )}
@@ -200,21 +213,21 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
               />
               <button
                 onClick={() => iconInputRef.current?.click()}
-                className="px-3 py-1.5 text-sm bg-gray-700 text-gray-300 rounded hover:bg-gray-600 transition"
+                className="btn btn-secondary btn-sm"
               >
                 Upload Icon
               </button>
               {deletedImages.has('icon') ? (
                 <button
                   onClick={() => handleUndoDelete('icon')}
-                  className="px-3 py-1.5 text-sm bg-yellow-700/30 text-yellow-400 rounded hover:bg-yellow-700/50 transition"
+                  className="btn btn-ghost btn-sm !text-amber-300"
                 >
                   Undo
                 </button>
               ) : isImageAvailable('icon') && (
                 <button
                   onClick={() => handleDeleteImage('icon')}
-                  className="px-3 py-1.5 text-sm bg-red-900/30 text-red-400 rounded hover:bg-red-900/50 transition"
+                  className="btn btn-ghost btn-sm !text-rose-300"
                 >
                   Delete
                 </button>
@@ -224,17 +237,17 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
 
           {/* Hero */}
           <div>
-            <label className="block text-sm text-gray-400 mb-2">Hero Banner (1920×620)</label>
+            <label className="field-label">Hero Banner (1920×620)</label>
             <div className="space-y-2">
-              <div className="w-full aspect-[16/5] bg-gray-800 rounded overflow-hidden">
+              <div className="aspect-[16/5] w-full overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.035]">
                 {deletedImages.has('hero') ? (
-                  <div className="w-full h-full flex items-center justify-center text-red-400 text-sm">Deleted</div>
+                  <div className="w-full h-full flex items-center justify-center text-rose-300 text-sm">Deleted</div>
                 ) : heroPreview ? (
                   <img src={heroPreview} alt="Hero preview" className="w-full h-full object-cover" />
-                ) : resolveImageUrl(game.heroImagePath) ? (
-                  <img src={resolveImageUrl(game.heroImagePath)!} alt="Current hero" className="w-full h-full object-cover" />
+                ) : getImageUrl(game.heroImagePath) ? (
+                  <img src={getImageUrl(game.heroImagePath)!} alt="Current hero" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-600 text-sm">No hero image</div>
+                  <div className="w-full h-full flex items-center justify-center text-ink-subtle text-sm">No hero image</div>
                 )}
               </div>
               <div className="flex gap-2">
@@ -247,21 +260,21 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
                 />
                 <button
                   onClick={() => heroInputRef.current?.click()}
-                  className="px-3 py-1.5 text-sm bg-gray-700 text-gray-300 rounded hover:bg-gray-600 transition"
+                  className="btn btn-secondary btn-sm"
                 >
                   Upload Hero
                 </button>
                 {deletedImages.has('hero') ? (
                   <button
                     onClick={() => handleUndoDelete('hero')}
-                    className="px-3 py-1.5 text-sm bg-yellow-700/30 text-yellow-400 rounded hover:bg-yellow-700/50 transition"
+                    className="btn btn-ghost btn-sm !text-amber-300"
                   >
                     Undo
                   </button>
                 ) : isImageAvailable('hero') && (
                   <button
                     onClick={() => handleDeleteImage('hero')}
-                    className="px-3 py-1.5 text-sm bg-red-900/30 text-red-400 rounded hover:bg-red-900/50 transition"
+                    className="btn btn-ghost btn-sm !text-rose-300"
                   >
                     Delete
                   </button>
@@ -272,17 +285,17 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
 
           {/* Capsule */}
           <div>
-            <label className="block text-sm text-gray-400 mb-2">Capsule (600×900)</label>
+            <label className="field-label">Capsule (600×900)</label>
             <div className="flex items-start gap-4">
-              <div className="w-24 h-36 bg-gray-800 rounded overflow-hidden flex-shrink-0">
+              <div className="h-36 w-24 shrink-0 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.035]">
                 {deletedImages.has('capsule') ? (
-                  <div className="w-full h-full flex items-center justify-center text-red-400 text-xs">Deleted</div>
+                  <div className="w-full h-full flex items-center justify-center text-rose-300 text-xs">Deleted</div>
                 ) : capsulePreview ? (
                   <img src={capsulePreview} alt="Capsule preview" className="w-full h-full object-cover" />
-                ) : resolveImageUrl(game.capsuleImagePath) ? (
-                  <img src={resolveImageUrl(game.capsuleImagePath)!} alt="Current capsule" className="w-full h-full object-cover" />
+                ) : getImageUrl(game.capsuleImagePath) ? (
+                  <img src={getImageUrl(game.capsuleImagePath)!} alt="Current capsule" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-600 text-sm">No image</div>
+                  <div className="w-full h-full flex items-center justify-center text-ink-subtle text-sm">No image</div>
                 )}
               </div>
               <div className="flex flex-col gap-2">
@@ -295,21 +308,21 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
                 />
                 <button
                   onClick={() => capsuleInputRef.current?.click()}
-                  className="px-3 py-1.5 text-sm bg-gray-700 text-gray-300 rounded hover:bg-gray-600 transition"
+                  className="btn btn-secondary btn-sm"
                 >
                   Upload Capsule
                 </button>
                 {deletedImages.has('capsule') ? (
                   <button
                     onClick={() => handleUndoDelete('capsule')}
-                    className="px-3 py-1.5 text-sm bg-yellow-700/30 text-yellow-400 rounded hover:bg-yellow-700/50 transition"
+                    className="btn btn-ghost btn-sm !text-amber-300"
                   >
                     Undo
                   </button>
                 ) : isImageAvailable('capsule') && (
                   <button
                     onClick={() => handleDeleteImage('capsule')}
-                    className="px-3 py-1.5 text-sm bg-red-900/30 text-red-400 rounded hover:bg-red-900/50 transition"
+                    className="btn btn-ghost btn-sm !text-rose-300"
                   >
                     Delete
                   </button>
@@ -321,21 +334,21 @@ export default function GameEditModal({ game, onClose, onSave }: GameEditModalPr
 
         {/* Error */}
         {error && (
-          <div className="mb-4 p-3 bg-red-900/30 border border-red-700 rounded text-sm text-red-400">{error}</div>
+          <div className="notice notice-danger mb-4">{error}</div>
         )}
 
         {/* Action buttons */}
         <div className="flex justify-end gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm bg-gray-700 text-gray-300 rounded-lg hover:bg-gray-600 transition"
+            className="btn btn-secondary"
             disabled={saving}
           >
             Cancel
           </button>
           <button
             onClick={handleSave}
-            className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 transition disabled:opacity-50"
+            className="btn btn-primary"
             disabled={saving}
           >
             {saving ? 'Saving...' : 'Save Changes'}

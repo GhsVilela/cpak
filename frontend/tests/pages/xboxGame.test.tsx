@@ -6,7 +6,7 @@ const { apiGetMock } = vi.hoisted(() => ({ apiGetMock: vi.fn() }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=profile-1'),
+  useSearchParams: () => new URLSearchParams('id=title-123&profileId=profile-1'),
   usePathname: () => '/xbox/game/title-123',
 }));
 
@@ -89,9 +89,9 @@ describe('Xbox Game detail page — app/xbox/game/[id]/page.tsx (T021)', () => {
   const renderPage = async () => {
     const { default: XboxGamePage } = await import(
       // @ts-ignore
-      '../../app/xbox/game/[id]/page'
+      '../../app/xbox/game/page'
     );
-    render(<XboxGamePage params={Promise.resolve({ id: 'title-123' })} />);
+    render(<XboxGamePage />);
   };
 
   it('renders without crashing', async () => {
@@ -149,33 +149,33 @@ describe('Xbox Game detail page — app/xbox/game/[id]/page.tsx (T021)', () => {
     }, { timeout: 3000 });
   });
 
-  it('uses the same card design as the Steam and PlayStation game pages', async () => {
+  it('uses the shared cinematic header and achievement rows', async () => {
     await renderPage();
     await waitFor(() => {
       expect(screen.getByText(/Halo Infinite/i)).toBeInTheDocument();
     });
 
-    // Header uses the shared surface/border tokens plus the platform accent bar.
-    const header = screen.getByText(/Halo Infinite/i).closest('div.relative');
+    // Header uses the shared hero surface and a semantic progress track.
+    const header = screen.getByText(/Halo Infinite/i).closest('section');
     expect(header).not.toBeNull();
-    expect(header!.className).toContain('rounded-xl');
-    expect(header!.className).toContain('border-[var(--border)]');
-    expect(header!.className).toContain('bg-[var(--surface)]');
+    expect(header!.className).toContain('rounded-[22px]');
+    expect(header!.className).toContain('border-white/[0.07]');
+    expect(header!.className).toContain('bg-panel');
 
-    const progressBar = header!.querySelector('div.mt-4 > div');
+    const progressBar = header!.querySelector('.progress-track > div');
     expect(progressBar).not.toBeNull();
-    expect(progressBar!.className).toContain('bg-[var(--xbox-accent)]');
+    expect(progressBar!.className).toContain('progress-fill');
 
-    // Achievement cards follow the shared unlocked/locked styling.
-    const unlockedCard = screen.getByText(/First Blood/i).closest('div.rounded-xl');
+    // Achievement rows follow the shared unlocked/locked styling.
+    const unlockedCard = screen.getByText(/First Blood/i).closest('div.rounded-2xl');
     expect(unlockedCard).not.toBeNull();
-    expect(unlockedCard!.className).toContain('bg-[var(--surface)]');
-    expect(unlockedCard!.className).toContain('border-[var(--border)]');
+    expect(unlockedCard!.className).toContain('bg-white/[0.03]');
+    expect(unlockedCard!.className).toContain('border-white/[0.07]');
 
-    const lockedCard = screen.getByText(/Locked Achievement/i).closest('div.rounded-xl');
+    const lockedCard = screen.getByText(/Locked Achievement/i).closest('div.rounded-2xl');
     expect(lockedCard).not.toBeNull();
-    expect(lockedCard!.className).toContain('bg-[var(--surface-muted)]');
-    expect(lockedCard!.className).toContain('border-[var(--border-muted)]');
+    expect(lockedCard!.className).toContain('bg-white/[0.018]');
+    expect(lockedCard!.className).toContain('border-white/[0.045]');
   });
 
   it('separates unlocked and locked achievements with section headings', async () => {
@@ -366,5 +366,31 @@ describe('Xbox Game detail page — app/xbox/game/[id]/page.tsx (T021)', () => {
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
     });
     scrollToSpy.mockRestore();
+  });
+
+  it('shows an unlocked checkmark for unlocked achievements without an icon', async () => {
+    apiGetMock.mockImplementation((path: string) => {
+      if (path.includes('/games/')) {
+        return Promise.resolve(baseGame);
+      }
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'u1', achievementId: 'U1', name: 'Unlocked Without Icon', unlockedAt: '2026-01-01T00:00:00Z' },
+          { _id: 'l1', achievementId: 'L1', name: 'Locked Without Icon' },
+        ]);
+      }
+      return Promise.resolve(null);
+    });
+
+    await renderPage();
+    await waitFor(() => {
+      expect(screen.getByText('Unlocked Without Icon')).toBeInTheDocument();
+    });
+    const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
+    const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).toContain('text-ink-subtle');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).not.toContain('emerald');
+    expect(lockedCard?.querySelector('[data-icon="locked"]')?.getAttribute('class')).toContain('text-ink-subtle');
   });
 });

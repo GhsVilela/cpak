@@ -226,6 +226,9 @@ export async function cancelSync(
     // Update SyncOperation status and record error
     syncOp.status = 'cancelled';
     syncOp.completedAt = new Date();
+    if (!Array.isArray(syncOp.syncErrors)) {
+      syncOp.syncErrors = [];
+    }
     syncOp.syncErrors.push({
       gameId: 'N/A',
       message: 'Sync cancelled by user',

@@ -25,6 +25,7 @@ vi.mock('../../../src/utils/imageStorage.js', () => ({
     downloadAndStore: vi.fn().mockResolvedValue(undefined),
     downloadAndStoreViaWget: vi.fn().mockResolvedValue(undefined),
     checkLocalFile: vi.fn().mockReturnValue(null),
+    checkLocalFileAsync: vi.fn().mockReturnValue(null),
   },
 }));
 

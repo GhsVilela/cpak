@@ -6,7 +6,7 @@ const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
   usePathname: () => '/settings/edit/profile-1',
-  useSearchParams: () => ({ get: () => null }),
+  useSearchParams: () => new URLSearchParams('id=profile-1'),
 }));
 
 const mockGet = vi.fn();
@@ -55,9 +55,9 @@ const playstationProfile = {
 const renderEditPage = async () => {
   const { default: EditProfilePage } = await import(
     // @ts-ignore
-    '../../app/settings/edit/[id]/page'
+    '../../app/settings/edit/page'
   );
-  render(<EditProfilePage params={Promise.resolve({ id: 'profile-1' })} />);
+  render(<EditProfilePage />);
 };
 
 describe('Settings Edit page — app/settings/edit/[id]/page.tsx', () => {
@@ -181,12 +181,13 @@ describe('Settings Edit page — PlayStation profile', () => {
     MockXHR.instances = [];
     mockGet.mockResolvedValue(playstationProfile);
     mockPatch.mockResolvedValue({});
-    (globalThis as any).XMLHttpRequest = MockXHR;
+    vi.stubGlobal('XMLHttpRequest', MockXHR);
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('shows the profile data, token and import backup cards', async () => {
@@ -198,6 +199,14 @@ describe('Settings Edit page — PlayStation profile', () => {
     expect(screen.getByRole('heading', { name: /import backup/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/npsso token/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/steam api key/i)).toBeNull();
+    expect(screen.getByText(/how to get a new npsso token/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /store\.playstation\.com/i })).toHaveAttribute(
+      'href',
+      'https://store.playstation.com/',
+    );
+    expect(
+      screen.getByRole('link', { name: /ca\.account\.sony\.com\/api\/v1\/ssocookie/i }),
+    ).toHaveAttribute('href', 'https://ca.account.sony.com/api/v1/ssocookie');
   });
 
   it('does not navigate away after saving the token', async () => {

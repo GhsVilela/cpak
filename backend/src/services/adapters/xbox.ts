@@ -30,7 +30,7 @@ const _sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // These are the Entra v2 scopes for the custom app registration.
 // Token exchange goes to login.microsoftonline.com (v2 endpoint), NOT login.live.com.
 // The resulting access_token is then passed to the Xbox pipeline via xnet.
-const XBOX_SCOPE = 'XboxLive.signin XboxLive.offline_access';
+export const XBOX_SCOPE = 'XboxLive.signin XboxLive.offline_access';
 const ENTRA_TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
 
 // ---------------------------------------------------------------------------
@@ -317,6 +317,17 @@ export class XboxAdapter {
   }
 
   /**
+   * Complete the Xbox token pipeline after a public-client device-code grant.
+   * The Microsoft token response is obtained by the device-code service.
+   */
+  async exchangeAccessTokenForBundle(
+    accessToken: string,
+    refreshToken: string | null,
+  ): Promise<XboxTokenBundle> {
+    return this._exchangeLiveAccessTokenForBundle(accessToken, refreshToken);
+  }
+
+  /**
    * Refresh Xbox tokens using a stored refresh token.
    * Returns updated token bundle with new XSTS credentials.
    * Uses login.microsoftonline.com/consumers (v2 endpoint) for custom app registrations.
@@ -324,16 +335,19 @@ export class XboxAdapter {
   async refreshXboxTokens(
     refreshToken: string,
     clientId: string,
-    clientSecret: string,
+    clientSecret?: string,
   ): Promise<XboxTokenBundle> {
-    // Step 1: Refresh via Entra v2 token endpoint
+    // Step 1: Refresh via Entra v2 token endpoint. Public clients (device code)
+    // do not have a secret; confidential clients still send one.
     const body = new URLSearchParams({
       client_id: clientId,
-      client_secret: clientSecret,
       refresh_token: refreshToken,
       grant_type: 'refresh_token',
       scope: XBOX_SCOPE,
     });
+    if (clientSecret) {
+      body.set('client_secret', clientSecret);
+    }
 
     const res = await fetch(ENTRA_TOKEN_URL, {
       method: 'POST',
@@ -1456,11 +1470,13 @@ export class XboxAdapter {
         }
 
         // GS4 (Xbox 360) achievement icons are served from a public CDN without authentication:
-        //   https://image.xboxlive.com/global/t.<titleIdHex>/ach/0/<imageIdHex>
+        //   http://image.xboxlive.com/global/t.<titleIdHex>/ach/0/<imageIdHex>
+        // The legacy host does not present a valid certificate for its hostname, so it is
+        // fetched over plain HTTP (these are public, non-authenticated icon assets).
         // titleIdHex = decimal titleId converted to lowercase hex.
         // imageIdHex = decimal imageId (from the `imageId` or `tileId` field) converted to lowercase hex.
         // Example: titleId=1297580006 → 4d5307e6, imageId=37 → 25
-        //   → https://image.xboxlive.com/global/t.4d5307e6/ach/0/25
+        //   → http://image.xboxlive.com/global/t.4d5307e6/ach/0/25
         // If the API unexpectedly returns a full URL in one of the URL fields, prefer that.
         let iconUrl: string | undefined = ach.imageUrl ?? ach.unlockedImageUrl ?? ach.lockedImageUrl;
         if (!iconUrl) {
@@ -1473,7 +1489,7 @@ export class XboxAdapter {
             if (!isNaN(imageIdNum) && !isNaN(titleIdNum)) {
               const titleIdHex = titleIdNum.toString(16);
               const imageIdHex = imageIdNum.toString(16);
-              iconUrl = `https://image.xboxlive.com/global/t.${titleIdHex}/ach/0/${imageIdHex}`;
+              iconUrl = `http://image.xboxlive.com/global/t.${titleIdHex}/ach/0/${imageIdHex}`;
             }
           }
         }
@@ -1800,9 +1816,10 @@ export class XboxAdapter {
    * returned unchanged.
    */
   private addMSCDNSize(url: string): string {
-    if (!url || !url.includes('store-images.s-microsoft.com')) return url;
+    if (!url) return url;
     try {
       const u = new URL(url);
+      if (u.hostname.toLowerCase() !== 'store-images.s-microsoft.com') return url;
       u.searchParams.set('w', '600');
       u.searchParams.set('h', '900');
       return u.toString();
@@ -2503,7 +2520,7 @@ export class XboxAdapter {
 
       for (let index = 0; index < eligibleTitles.length; index++) {
         const title = eligibleTitles[index];
-        const cached = imageStorage.checkCachedGameImages('xbox', title.titleId);
+        const cached = await imageStorage.checkCachedGameImagesAsync('xbox', title.titleId);
         if (cached.capsuleImagePath && cached.iconImagePath && cached.heroImagePath) {
           cachedGameImages.set(title.titleId, cached);
         } else {
@@ -2557,7 +2574,7 @@ export class XboxAdapter {
           let imageSource = 'none';
 
           // Priority 1: Existing local cache
-          imagePath = imageStorage.checkLocalFile('xbox', title.titleId, 'game', 'grid') || undefined;
+          imagePath = await imageStorage.checkLocalFileAsync('xbox', title.titleId, 'game', 'grid') || undefined;
           if (imagePath) {
             logger.info({ titleId: title.titleId, name: title.name, imagePath }, '[IMG P1] Cache hit for grid');
           }
@@ -2706,7 +2723,7 @@ export class XboxAdapter {
             // Hero: Emerald SuperHeroArt → Display Catalog → SteamGridDB hero → titleImageUrl fallback
             (async (): Promise<string | undefined> => {
               try {
-                const cached = imageStorage.checkLocalFile('xbox', title.titleId, 'game', 'hero');
+                const cached = await imageStorage.checkLocalFileAsync('xbox', title.titleId, 'game', 'hero');
                 if (cached) return cached;
 
                 // 1. Emerald SuperHeroArt (wide landscape banner)
@@ -2786,7 +2803,7 @@ export class XboxAdapter {
             // Icon: SteamGridDB icon → titleImageUrl → capsule image fallback
             (async (): Promise<string | undefined> => {
               try {
-                const cached = imageStorage.checkLocalFile('xbox', title.titleId, 'game', 'icon');
+                const cached = await imageStorage.checkLocalFileAsync('xbox', title.titleId, 'game', 'icon');
                 if (cached) return cached;
 
                 // 1. SteamGridDB icon (proper game icons designed for icon display)
@@ -3095,7 +3112,10 @@ export class XboxAdapter {
 
     syncOperation.totalGames = fetchedTitles.length;
     syncOperation.totalAchievements = plannedAchievements;
-    await syncOperation.save();
+    await SyncOperation.findByIdAndUpdate(
+      syncOperation._id,
+      { $set: { totalGames: fetchedTitles.length, totalAchievements: plannedAchievements } },
+    );
 
     // -----------------------------------------------------------------------
     // Pass 2: download achievement icons (after an exact cache pre-check).
@@ -3126,7 +3146,7 @@ export class XboxAdapter {
         const achievementsWithIcons = fetched.achievements.filter((achievement) => !!achievement.iconUrl);
         if (achievementsWithIcons.length === 0) continue;
 
-        const cachedPaths = imageStorage.checkLocalFiles(
+        const cachedPaths = await imageStorage.checkLocalFilesAsync(
           'xbox',
           fetched.title.titleId,
           achievementsWithIcons.map((achievement) => ({
@@ -3182,7 +3202,7 @@ export class XboxAdapter {
           Authorization: `XBL3.0 x=${userHash};${xstsToken}`,
         };
         const ICON_CONCURRENCY = Math.min(SYNC_DEFAULTS.CONCURRENCY, 5);
-        const ICON_TIMEOUT_SECS = 120; // 2 minutes per icon
+        const ICON_TIMEOUT_MS = 120_000; // 2 minutes per icon
 
         let iconsCompleted = 0;
         let iconIndex = 0;
@@ -3196,20 +3216,20 @@ export class XboxAdapter {
 
             let iconPath: string | undefined;
             try {
-              iconPath = work.isXbox360
-                ? await imageStorage.downloadAndStoreViaWget(
-                    work.achievement.iconUrl!, 'xbox', work.title.titleId, work.achievement.achievementId, 'icon',
-                  )
-                : await imageStorage.downloadAndStoreViaWget(
-                    work.achievement.iconUrl!, 'xbox', work.title.titleId, work.achievement.achievementId, 'icon',
-                    xblIconHeaders,
-                    ICON_TIMEOUT_SECS,
-                  );
+              iconPath = await imageStorage.downloadAndStore(
+                work.achievement.iconUrl!,
+                'xbox',
+                work.title.titleId,
+                work.achievement.achievementId,
+                'icon',
+                work.isXbox360 ? undefined : xblIconHeaders,
+                ICON_TIMEOUT_MS,
+              );
               logger.debug({ url: work.achievement.iconUrl, titleId: work.title.titleId, achievementId: work.achievement.achievementId, isXbox360: work.isXbox360 }, 'Xbox achievement icon downloaded');
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);
               logger.warn({ url: work.achievement.iconUrl, titleId: work.title.titleId, achievementId: work.achievement.achievementId, isXbox360: work.isXbox360, err: msg }, 'Xbox achievement icon download failed');
-              iconPath = imageStorage.checkLocalFile('xbox', work.title.titleId, work.achievement.achievementId, 'icon') || undefined;
+              iconPath = await imageStorage.checkLocalFileAsync('xbox', work.title.titleId, work.achievement.achievementId, 'icon') || undefined;
             }
 
             iconsCompleted++;
@@ -3476,7 +3496,10 @@ export class XboxAdapter {
       logger.info({ syncOperationId: syncOperation._id }, 'Xbox sync cancelled');
     }
 
-    await syncOperation.save();
+    await SyncOperation.findByIdAndUpdate(
+      syncOperation._id,
+      { $set: { adaptiveParams: syncOperation.adaptiveParams } },
+    );
     return achievementsSynced;
   }
 }

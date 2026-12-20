@@ -56,14 +56,19 @@ describe('Steam page — demo mode end to end', () => {
 
     // The demo never has a running sync, so the progress bar must be absent
     // and the aggregated status shown instead.
-    expect(screen.queryByText(/Sync in progress/)).toBeNull();
-    expect(screen.getByText('Achievements Unlocked')).toBeTruthy();
-    expect(screen.getByText('Rare Achievements')).toBeTruthy();
-    expect(screen.getByText('Completed Games')).toBeTruthy();
-    expect(screen.getByText('Completed Sets')).toBeTruthy();
-    expect(screen.getByText('Avg Completion')).toBeTruthy();
-    expect(screen.getByText('66%')).toBeTruthy();
-    expect(screen.getByText('Last Sync')).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/Sync in progress/)).toBeNull();
+        expect(screen.getByText('Achievements Unlocked')).toBeTruthy();
+        expect(screen.getByText('Rare Achievements')).toBeTruthy();
+        expect(screen.getByText('Completed Games')).toBeTruthy();
+        expect(screen.getByText('Completed Sets')).toBeTruthy();
+        expect(screen.getByText('Avg Completion')).toBeTruthy();
+        expect(screen.getByText('66%')).toBeTruthy();
+        expect(screen.getByText('Last Sync')).toBeTruthy();
+      },
+      { timeout: 10000 }
+    );
   });
 
   it('does not show completion badges on base-complete games in any view mode', async () => {

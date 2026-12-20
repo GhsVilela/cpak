@@ -5,22 +5,9 @@ const pushMock = vi.fn();
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=demo_steam_1'),
-  usePathname: () => '/steam/game/steam_001',
+  useSearchParams: () => new URLSearchParams('profileId=demo_steam_1&id=steam_001'),
+  usePathname: () => '/steam/game',
 }));
-
-vi.mock('react', async (importOriginal) => {
-  const React = (await importOriginal()) as typeof import('react');
-  return {
-    ...React,
-    use: (promise: Promise<unknown>) => {
-      if (promise instanceof Promise) {
-        return { id: 'steam_001' };
-      }
-      return React.use(promise);
-    },
-  };
-});
 
 describe('Steam game detail page — demo mode end to end', () => {
   beforeEach(() => {
@@ -36,9 +23,9 @@ describe('Steam game detail page — demo mode end to end', () => {
   });
 
   it('loads the game and its achievements from the demo API', async () => {
-    const { default: GamePage } = await import('../../app/steam/game/[id]/page');
+    const { default: GamePage } = await import('../../app/steam/game/page');
 
-    render(<GamePage params={Promise.resolve({ id: 'steam_001' })} />);
+    render(<GamePage />);
 
     await waitFor(
       () => {

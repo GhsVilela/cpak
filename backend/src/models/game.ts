@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
+import { config } from '../utils/config.js';
+import { createSqliteGameModel } from '../db/sqlite/gameModel.js';
 
 export interface IGame extends Document {
   platform: 'steam' | 'xbox' | 'playstation';
@@ -99,4 +101,8 @@ GameSchema.index({ completionPercent: 1 });
 // Compound index for fast profile + platform queries during sync
 GameSchema.index({ profileId: 1, platform: 1 }, { name: 'idx_games_profile_platform' });
 
-export const Game = mongoose.model<IGame>('Game', GameSchema);
+const MongoGame = mongoose.model<IGame>('Game', GameSchema);
+
+export const Game = config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteGameModel() as unknown as typeof MongoGame)
+  : MongoGame;

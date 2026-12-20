@@ -54,12 +54,17 @@ export default function Home() {
   }, [router]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-8">
-      <main className="flex flex-col gap-8 items-center">
-        <h1 className="text-4xl font-bold">cpak</h1>
-        <p className="text-xl text-center">Cross Platform Achievement Keeper</p>
-        <p className="text-sm text-gray-400">Loading...</p>
-      </main>
+    <div className="flex min-h-[70dvh] flex-col items-center justify-center text-center">
+      <div className="relative mb-6 h-14 w-14">
+        <span className="absolute inset-0 rounded-2xl border border-white/10 bg-white/[0.035]" />
+        <span className="absolute inset-0 flex items-end justify-center gap-1 pb-4">
+          <span className="h-3.5 w-1.5 animate-pulse rounded-full bg-[var(--steam-accent)]" />
+          <span className="h-5 w-1.5 animate-pulse rounded-full bg-[var(--xbox-accent)] [animation-delay:120ms]" />
+          <span className="h-7 w-1.5 animate-pulse rounded-full bg-[var(--playstation-accent)] [animation-delay:240ms]" />
+        </span>
+      </div>
+      <h1 className="page-title">Opening your library</h1>
+      <p className="mt-2 text-sm text-ink-muted">Checking your connected profiles…</p>
     </div>
   );
 }

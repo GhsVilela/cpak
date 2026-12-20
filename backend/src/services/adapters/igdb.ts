@@ -86,8 +86,8 @@ export class IGDBAdapter {
    */
   async searchGame(name: string): Promise<IGDBGame | null> {
     try {
-      // Escape double quotes in game name for the Apicalypse query
-      const safeName = name.replace(/"/g, '\\"');
+      // Escape backslashes and double quotes in the game name for the Apicalypse query
+      const safeName = name.replace(/[\\"]/g, '\\$&');
       const results = await this.apiRequest<IGDBGame>(
         'games',
         `search "${safeName}"; fields name,cover.image_id,artworks.image_id; limit 5;`,
@@ -131,7 +131,7 @@ export class IGDBAdapter {
     gameId: string,
   ): Promise<string | null> {
     try {
-      const cached = imageStorage.checkLocalFile(platform, gameId, 'game', 'grid');
+      const cached = await imageStorage.checkLocalFileAsync(platform, gameId, 'game', 'grid');
       if (cached) return cached;
 
       const game = await this.searchGame(gameName);
@@ -164,7 +164,7 @@ export class IGDBAdapter {
     gameId: string,
   ): Promise<string | null> {
     try {
-      const cached = imageStorage.checkLocalFile(platform, gameId, 'game', 'hero');
+      const cached = await imageStorage.checkLocalFileAsync(platform, gameId, 'game', 'hero');
       if (cached) return cached;
 
       const game = await this.searchGame(gameName);

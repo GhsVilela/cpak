@@ -2,21 +2,26 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { Profile } from '../../models/profile.js';
 import { Game } from '../../models/game.js';
 import { Achievement } from '../../models/achievement.js';
-import { Setting } from '../../models/setting.js';
+import { getSettingsRepository } from '../../db/settingsRepository.js';
 import { BackupMetadata } from '../../models/backupMetadata.js';
-import { BackupJob } from '../../models/backupJob.js';
+import { BackupJob, type BackupJobStatus } from '../../models/backupJob.js';
 import { RestoreJob } from '../../models/restoreJob.js';
 import { logger } from '../../utils/logger.js';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
 import { createReadStream, createWriteStream } from 'fs';
 import { Extract } from 'unzipper';
 import { readdir } from 'fs/promises';
+import { config } from '../../utils/config.js';
 
-const IMAGES_DIR = process.env.IMAGES_DIR || '/app/data/images';
-const BACKUP_TEMP_DIR = process.env.BACKUP_DIR || '/app/data/backups';
+const IMAGES_DIR = config.IMAGES_DIR;
+const BACKUP_TEMP_DIR = config.BACKUP_DIR;
+
+/** Full backups include cached images and can easily exceed the 500 MB general upload limit. */
+const MAX_RESTORE_UPLOAD_BYTES = 16 * 1024 * 1024 * 1024;
+const RESTORE_UPLOAD_TOO_LARGE_MESSAGE = 'Backup file is too large (maximum 16GB).';
 
 // In-memory progress tracking
 interface BackupProgress {
@@ -43,6 +48,84 @@ interface RestoreProgress {
 const backupJobs = new Map<string, BackupProgress>();
 const restoreJobs = new Map<string, RestoreProgress>();
 const cancelledJobs = new Set<string>(); // Track cancelled jobs
+
+function isFileTooLargeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: string; message?: string };
+  return candidate.code === 'FST_REQ_FILE_TOO_LARGE'
+    || (typeof candidate.message === 'string' && /file too large|exceeds.*limit/i.test(candidate.message));
+}
+
+async function markRestoreJobFailed(
+  restoreJob: any,
+  jobId: string,
+  errorMessage: string,
+): Promise<void> {
+  restoreJob.status = 'failed';
+  restoreJob.error = errorMessage;
+  await restoreJob.save();
+  await BackupMetadata.findOneAndUpdate(
+    { jobId },
+    {
+      status: 'failed',
+      error: errorMessage,
+    },
+  );
+}
+
+async function extractBackupArchive(zipPath: string, extractPath: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const readStream = createReadStream(zipPath);
+    const extractStream = Extract({ path: extractPath });
+    let settled = false;
+
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      readStream.unpipe(extractStream);
+      readStream.destroy();
+      extractStream.destroy();
+      reject(err);
+    };
+
+    readStream.on('error', fail);
+    extractStream.on('error', fail);
+    // unzipper's Extract emits 'close' when all entries have finished writing;
+    // it does not follow standard readable-end semantics, so stream.pipeline
+    // reports ERR_STREAM_PREMATURE_CLOSE even for valid archives.
+    extractStream.on('close', () => {
+      if (settled) return;
+      settled = true;
+      readStream.destroy();
+      resolve();
+    });
+
+    readStream.pipe(extractStream);
+  });
+}
+
+async function cleanupRestoreTempFiles(
+  jobId: string,
+  tempZipPath: string,
+  tempExtractPath: string,
+): Promise<void> {
+  try {
+    await fs.promises.rm(tempZipPath, { force: true });
+  } catch (err) {
+    logger.warn({ jobId }, '[Restore] Failed to remove temporary zip file');
+  }
+  try {
+    // Windows can briefly keep extracted files locked (antivirus/indexer); retry removal.
+    await fs.promises.rm(tempExtractPath, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 200,
+    });
+  } catch (err) {
+    logger.warn({ jobId }, '[Restore] Failed to remove temporary extraction directory');
+  }
+}
 
 /**
  * Count total files in a directory recursively
@@ -76,9 +159,10 @@ export async function getStatus(
     let currentBackup = null;
     let currentRestore = null;
 
-    // Find active backup job from DB (exclude ready/completed/failed/expired)
+    // Find active backup job from DB (exclude ready/failed/expired)
+    const inactiveBackupStatuses: BackupJobStatus[] = ['ready', 'failed', 'expired'];
     const activeBackupJob = await BackupJob.findOne({
-      status: { $nin: ['ready', 'completed', 'failed', 'expired'] }
+      status: { $nin: inactiveBackupStatuses }
     }).sort({ createdAt: -1 });
 
     if (activeBackupJob) {
@@ -368,11 +452,12 @@ async function createBackupInBackground(jobId: string) {
     backupJob.status = 'preparing';
     await backupJob.save();
 
+    const settingsRepository = await getSettingsRepository();
     const [profiles, games, achievements, settings] = await Promise.all([
       Profile.find().lean(),
       Game.find().lean(),
       Achievement.find().lean(),
-      Setting.find().lean()
+      settingsRepository.exportRaw()
     ]);
 
     // T040: Update BackupJob with total records count
@@ -417,13 +502,13 @@ async function createBackupInBackground(jobId: string) {
 
     // Create backup directory if needed
     if (!fs.existsSync(BACKUP_TEMP_DIR)) {
-      logger.info({ dir: BACKUP_TEMP_DIR }, 'Creating backup directory');
+      logger.info('Creating backup directory');
       fs.mkdirSync(BACKUP_TEMP_DIR, { recursive: true, mode: 0o755 });
     }
 
     const backupFilePath = path.join(BACKUP_TEMP_DIR, `${jobId}.zip`);
     const output = createWriteStream(backupFilePath);
-    const archive = archiver('zip', { 
+    const archive = new ZipArchive({
       zlib: { level: 5 } // Slightly faster compression
     });
 
@@ -553,7 +638,7 @@ async function createBackupInBackground(jobId: string) {
       // Clean up partial backup file if it exists
       const backupJob = await BackupJob.findById(jobId);
       if (backupJob && backupJob.filePath && fs.existsSync(backupJob.filePath)) {
-        logger.info({ jobId, filePath: backupJob.filePath }, '[Backup] Cleaning up partial backup file');
+        logger.info({ jobId }, '[Backup] Cleaning up partial backup file');
         fs.unlinkSync(backupJob.filePath);
       }
       
@@ -593,11 +678,12 @@ export async function downloadFullBackup(
     logger.info('[Backup] Starting full backup creation');
 
     // Fetch all data
+    const settingsRepository = await getSettingsRepository();
     const [profiles, games, achievements, settings] = await Promise.all([
       Profile.find().lean(),
       Game.find().lean(),
       Achievement.find().lean(),
-      Setting.find().lean()
+      settingsRepository.exportRaw()
     ]);
 
     const exportData = {
@@ -610,7 +696,7 @@ export async function downloadFullBackup(
     };
 
     // Create zip archive
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
 
     // Set response headers
     reply.raw.writeHead(200, {
@@ -649,11 +735,14 @@ export async function startRestore(
   req: FastifyRequest,
   reply: FastifyReply
 ) {
+  let restoreJob: any = null;
+  let tempZipPath: string | null = null;
+
   try {
     logger.info('[Restore] Starting restore request');
     
     // T043: Create RestoreJob record at operation start
-    const restoreJob = await RestoreJob.create({
+    restoreJob = await RestoreJob.create({
       status: 'uploading',
       uploadedFileSize: 0,
       totalCollections: 0,
@@ -678,9 +767,19 @@ export async function startRestore(
     // T044: Broadcast initial progress (uploading phase)
     // (Previously used SSE, now polling-based)
 
-    // Get the uploaded file
-    // @ts-ignore - multipart plugin adds file method to request
-    const data = await req.file();
+    // Get the uploaded file. Override the global 500 MB multipart limit because
+    // full backups include all cached images and can be several gigabytes.
+    let data;
+    try {
+      data = await req.file({ limits: { fileSize: MAX_RESTORE_UPLOAD_BYTES } });
+    } catch (uploadError) {
+      if (isFileTooLargeError(uploadError)) {
+        logger.warn({ jobId, err: uploadError }, '[Restore] Uploaded backup exceeds size limit');
+        await markRestoreJobFailed(restoreJob, jobId, RESTORE_UPLOAD_TOO_LARGE_MESSAGE);
+        return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+      }
+      throw uploadError;
+    }
     logger.info({ jobId, hasFile: !!data }, '[Restore] File upload attempt');
     
     if (!data) {
@@ -730,28 +829,84 @@ export async function startRestore(
     }
     
     // Save file to disk (stream must be consumed while request is active)
-    const tempZipPath = path.join(BACKUP_TEMP_DIR, `${jobId}.zip`);
+    tempZipPath = path.join(BACKUP_TEMP_DIR, `${jobId}.zip`);
     const writeStream = createWriteStream(tempZipPath);
     
-    await pipeline(data.file, writeStream);
+    try {
+      await pipeline(data.file, writeStream);
+    } catch (uploadError) {
+      const tooLarge = isFileTooLargeError(uploadError)
+        || Boolean((data.file as { truncated?: boolean } | undefined)?.truncated);
+      const errorMessage = tooLarge
+        ? RESTORE_UPLOAD_TOO_LARGE_MESSAGE
+        : 'Failed to save uploaded backup file.';
+      logger.error({ jobId, err: uploadError }, '[Restore] Failed while saving uploaded backup');
+      writeStream.destroy?.();
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, errorMessage);
+      return reply.status(tooLarge ? 413 : 400).send({ error: errorMessage });
+    }
+
+    // Multipart streams truncate at the limit without erroring unless we check
+    // the stream state ourselves.
+    if ((data.file as { truncated?: boolean } | undefined)?.truncated) {
+      logger.warn({ jobId }, '[Restore] Uploaded backup was truncated by file size limit');
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, RESTORE_UPLOAD_TOO_LARGE_MESSAGE);
+      return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+    }
     
     // Get uploaded file size
     const stats = fs.statSync(tempZipPath);
+    if (stats.size > MAX_RESTORE_UPLOAD_BYTES) {
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, RESTORE_UPLOAD_TOO_LARGE_MESSAGE);
+      return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+    }
+    if (stats.size === 0) {
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+      tempZipPath = null;
+      await markRestoreJobFailed(restoreJob, jobId, 'Uploaded backup file is empty.');
+      return reply.status(400).send({ error: 'Uploaded backup file is empty.' });
+    }
+
     restoreJob.uploadedFileSize = stats.size;
     await restoreJob.save();
     
-    logger.info({ jobId, tempZipPath, fileSize: stats.size }, '[Restore] File saved to disk');
+    logger.info({ jobId, fileSize: stats.size }, '[Restore] File saved to disk');
     
     // Start background job with file path
-    restoreBackupInBackground(jobId, tempZipPath).catch((error) => {
-      logger.error({ error, jobId }, '[Restore] Background job failed');
+    const savedZipPath = tempZipPath;
+    tempZipPath = null;
+    restoreBackupInBackground(jobId, savedZipPath).catch((error) => {
+      logger.error({ err: error, jobId }, '[Restore] Background job failed');
     });
 
     logger.info({ jobId }, '[Restore] Sending jobId response');
     reply.send({ jobId });
   } catch (error) {
-    logger.error({ error }, '[Restore] Unexpected error in startRestore');
-    reply.status(500).send({ error: 'Failed to start restore' });
+    const tooLarge = isFileTooLargeError(error);
+    logger.error({ err: error }, '[Restore] Unexpected error in startRestore');
+    if (restoreJob) {
+      try {
+        await markRestoreJobFailed(
+          restoreJob,
+          restoreJob._id.toString(),
+          tooLarge ? RESTORE_UPLOAD_TOO_LARGE_MESSAGE : 'Failed to start restore',
+        );
+      } catch (saveError) {
+        logger.error({ err: saveError }, '[Restore] Failed to save restore error state');
+      }
+    }
+    if (tempZipPath) {
+      await fs.promises.rm(tempZipPath, { force: true }).catch(() => undefined);
+    }
+    reply.status(tooLarge ? 413 : 500).send({
+      error: tooLarge ? RESTORE_UPLOAD_TOO_LARGE_MESSAGE : 'Failed to start restore',
+    });
   }
 }
 
@@ -908,7 +1063,7 @@ export async function cancelRestore(
  * T043-T049: RestoreJob integration with SSE progress broadcasting
  */
 async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
-  logger.info({ jobId, tempZipPath }, '[Restore] Background function called');
+  logger.info({ jobId }, '[Restore] Background function called');
   
   try {
     // Load RestoreJob record
@@ -938,22 +1093,12 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
 
     fs.mkdirSync(tempExtractPath, { recursive: true });
     
-    await new Promise<void>((resolve, reject) => {
-      const readStream = createReadStream(tempZipPath);
-      const extractStream = Extract({ path: tempExtractPath });
-      
-      readStream.pipe(extractStream);
-      
-      extractStream.on('close', () => resolve());
-      extractStream.on('error', (err) => {
-        logger.error({ error: err, jobId }, '[Restore] Failed to extract zip file');
-        reject(new Error('Invalid or corrupted zip file'));
-      });
-      readStream.on('error', (err) => {
-        logger.error({ error: err, jobId }, '[Restore] Failed to read zip file');
-        reject(new Error('Failed to read zip file'));
-      });
-    });
+    try {
+      await extractBackupArchive(tempZipPath, tempExtractPath);
+    } catch (err) {
+      logger.error({ err, jobId }, '[Restore] Failed to extract zip file');
+      throw new Error('Invalid or corrupted zip file');
+    }
 
     logger.info('[Restore] Backup extracted');
 
@@ -1165,8 +1310,8 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
       restoreJob.currentCollection = 'settings';
       await restoreJob.save();
 
-      await Setting.deleteMany({});
-      await Setting.insertMany(backupData.settings);
+      const settingsRepository = await getSettingsRepository();
+      await settingsRepository.replaceAll(backupData.settings);
       recordsRestored += backupData.settings.length;
       collectionsRestored++;
 
@@ -1194,10 +1339,6 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
       await restoreJob.save();
       logger.info({ jobId, copiedFiles }, '[Restore] Images directory restored');
     }
-
-    // Cleanup temp files
-    fs.rmSync(tempZipPath, { force: true });
-    fs.rmSync(tempExtractPath, { recursive: true, force: true });
 
     // T048: Complete and broadcast summary
     restoreJob.status = 'completed';
@@ -1235,8 +1376,12 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
       }
     }, '[Restore] Full backup restored successfully');
 
+    // Cleanup temp files after marking complete so a transient Windows file
+    // lock cannot turn a successful restore into a failure.
+    await cleanupRestoreTempFiles(jobId, tempZipPath, tempExtractPath);
+
   } catch (error) {
-    logger.error({ error, jobId }, '[Restore] Failed to restore backup');
+    logger.error({ err: error, jobId }, '[Restore] Failed to restore backup');
     
     const errorMessage = error instanceof Error ? error.message : String(error);
 
@@ -1256,18 +1401,12 @@ async function restoreBackupInBackground(jobId: string, tempZipPath: string) {
           error: errorMessage
         }
       );
-      
-      // Cleanup temp files on failure
-      const tempExtractPath = path.join(BACKUP_TEMP_DIR, `${jobId}-extract`);
-      if (fs.existsSync(tempZipPath)) {
-        fs.rmSync(tempZipPath, { force: true });
-      }
-      if (fs.existsSync(tempExtractPath)) {
-        fs.rmSync(tempExtractPath, { recursive: true, force: true });
-      }
     } catch (saveError) {
-      logger.error({ saveError, jobId }, '[Restore] Failed to save error state');
+      logger.error({ err: saveError, jobId }, '[Restore] Failed to save error state');
     }
+
+    const tempExtractPath = path.join(BACKUP_TEMP_DIR, `${jobId}-extract`);
+    await cleanupRestoreTempFiles(jobId, tempZipPath, tempExtractPath);
   }
 }
 
@@ -1281,9 +1420,9 @@ export async function uploadFullBackup(
   try {
     logger.info('[Restore] Starting full backup restore');
 
-    // Get the uploaded file
-    // @ts-ignore - multipart plugin adds file method to request
-    const data = await req.file();
+    // Get the uploaded file (full backups include all images and can exceed
+    // the global 500 MB multipart limit).
+    const data = await req.file({ limits: { fileSize: MAX_RESTORE_UPLOAD_BYTES } });
     
     if (!data) {
       return reply.status(400).send({ error: 'No file uploaded' });
@@ -1299,14 +1438,15 @@ export async function uploadFullBackup(
     const tempExtractPath = path.join(BACKUP_TEMP_DIR, `restore-extract-${Date.now()}`);
     
     await pipeline(data.file, createWriteStream(tempZipPath));
+    if ((data.file as { truncated?: boolean }).truncated) {
+      fs.rmSync(tempZipPath, { force: true });
+      return reply.status(413).send({ error: RESTORE_UPLOAD_TOO_LARGE_MESSAGE });
+    }
     logger.info('[Restore] Backup file uploaded');
 
     // Extract zip file
     fs.mkdirSync(tempExtractPath, { recursive: true });
-    await pipeline(
-      createReadStream(tempZipPath),
-      Extract({ path: tempExtractPath })
-    );
+    await extractBackupArchive(tempZipPath, tempExtractPath);
     logger.info('[Restore] Backup extracted');
 
     // Read and parse data.json
@@ -1369,8 +1509,8 @@ export async function uploadFullBackup(
 
     // Import settings
     if (backupData.settings && Array.isArray(backupData.settings)) {
-      await Setting.deleteMany({});
-      await Setting.insertMany(backupData.settings);
+      const settingsRepository = await getSettingsRepository();
+      await settingsRepository.replaceAll(backupData.settings);
       imported.settings = true;
     }
 

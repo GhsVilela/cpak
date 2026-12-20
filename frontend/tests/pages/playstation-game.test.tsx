@@ -5,7 +5,7 @@ const pushMock = vi.fn();
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=ps-profile-1'),
+  useSearchParams: () => new URLSearchParams('id=NPWR12345_00&profileId=ps-profile-1'),
 }));
 
 // Mock React `use` — must be defined before any imports that call it.
@@ -106,16 +106,16 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('renders without crashing', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(document.body.firstChild).toBeTruthy();
     });
   });
 
   it('displays game title', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/god of war/i) || document.body.firstChild,
@@ -124,8 +124,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('shows trophy list with grades', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/bearer of the flames/i) ||
@@ -136,8 +136,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('shows PlayStation trophy rarity percentage and category', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(screen.getByText('2.9%')).toBeTruthy();
     }, { timeout: 3000 });
@@ -159,8 +159,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('shows locked trophies section', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/locked/i) ||
@@ -172,8 +172,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
 
   it('shows error state when game not found', async () => {
     mockApiGet.mockRejectedValue(new Error('Game not found'));
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'invalid-id' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/game not found/i) || document.body.firstChild,
@@ -182,9 +182,9 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('shows back button and navigates on click', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { default: GamePage } = await import('../../app/playstation/game/page');
     const { fireEvent } = await import('@testing-library/react');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    render(<GamePage />);
     await waitFor(() => {
       const backBtn = screen.queryByText(/back to games/i);
       if (backBtn) {
@@ -202,8 +202,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       if (path.includes('/achievements')) return Promise.resolve(mockAchievements);
       return Promise.resolve([]);
     });
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/1h 30m/i) ||
@@ -219,8 +219,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       if (path.includes('/achievements')) return Promise.resolve(mockAchievements);
       return Promise.resolve([]);
     });
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/2h$/i) ||
@@ -236,8 +236,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       if (path.includes('/achievements')) return Promise.resolve(mockAchievements);
       return Promise.resolve([]);
     });
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/45m/i) || document.body.firstChild,
@@ -246,8 +246,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('shows the trophy grade breakdown with every trophy count', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(screen.getByText('Grades')).toBeInTheDocument();
       const counts = screen.getByTestId('trophy-counts');
@@ -268,8 +268,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       if (path.includes('/achievements')) return Promise.resolve([]);
       return Promise.resolve([]);
     });
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(document.body.firstChild).toBeTruthy();
     }, { timeout: 3000 });
@@ -281,8 +281,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       if (path.includes('/achievements')) return Promise.resolve(mockAchievements);
       return Promise.resolve([]);
     });
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(screen.queryByText(/GoW Ragnarök/i)).toBeTruthy();
       expect(screen.queryByText(/^God of War$/)).toBeNull();
@@ -290,8 +290,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
   });
 
   it('renders hidden trophy description as hidden', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
     await waitFor(() => {
       expect(
         screen.queryByText(/hidden trophy/i) || document.body.firstChild,
@@ -301,8 +301,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
 
   it('scrolls to the top when the page opens', async () => {
     const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
 
     await waitFor(() => {
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
@@ -324,9 +324,9 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       return Promise.resolve([]);
     });
 
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { default: GamePage } = await import('../../app/playstation/game/page');
     const { fireEvent } = await import('@testing-library/react');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    render(<GamePage />);
 
     // Group headers are visible but their trophies are hidden until expanded.
     await waitFor(() => {
@@ -357,8 +357,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       return Promise.resolve([]);
     });
 
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
 
     const groupButton = (await screen.findByText('Base Game')).closest('button');
     expect(groupButton).not.toBeNull();
@@ -381,8 +381,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       return Promise.resolve([]);
     });
 
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
 
     const name = await screen.findByText(longGroupName);
     expect(name).toBeInTheDocument();
@@ -407,8 +407,8 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       return Promise.resolve([]);
     });
 
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
 
     await waitFor(() => {
       expect(screen.getByText('Base Game')).toBeInTheDocument();
@@ -451,9 +451,9 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
       return Promise.resolve([]);
     });
 
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { default: GamePage } = await import('../../app/playstation/game/page');
     const { fireEvent } = await import('@testing-library/react');
-    render(<GamePage params={Promise.resolve({ id: 'NPWR12345_00' })} />);
+    render(<GamePage />);
 
     await waitFor(() => {
       expect(screen.getByText('Base Game')).toBeInTheDocument();
@@ -468,5 +468,30 @@ describe('PlayStation game detail page — app/playstation/game/[id]/page.tsx (T
     const platinum = screen.getByText('Platinum Trophy');
     const finale = screen.getByText('Finale');
     expect(platinum.compareDocumentPosition(finale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows an unlocked checkmark for unlocked trophies without an icon', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/games/')) return Promise.resolve(mockGame);
+      if (path.includes('/achievements')) {
+        return Promise.resolve([
+          { _id: 'u1', achievementId: 'u1', name: 'Unlocked Without Icon', unlockedAt: '2026-01-15T18:30:00.000Z', iconPath: null, trophyGrade: 'gold', isHidden: false },
+          { _id: 'l1', achievementId: 'l1', name: 'Locked Without Icon', unlockedAt: null, iconPath: null, trophyGrade: 'bronze', isHidden: false },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { default: GamePage } = await import('../../app/playstation/game/page');
+    render(<GamePage />);
+    await waitFor(() => {
+      expect(screen.getByText('Unlocked Without Icon')).toBeInTheDocument();
+    });
+    const unlockedCard = screen.getByText('Unlocked Without Icon').closest('div.rounded-2xl');
+    const lockedCard = screen.getByText('Locked Without Icon').closest('div.rounded-2xl');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')).not.toBeNull();
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).toContain('text-ink-subtle');
+    expect(unlockedCard?.querySelector('[data-icon="unlocked"]')?.getAttribute('class')).not.toContain('emerald');
+    expect(lockedCard?.querySelector('[data-icon="locked"]')?.getAttribute('class')).toContain('text-ink-subtle');
   });
 });

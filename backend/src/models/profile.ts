@@ -1,5 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { encrypt, decrypt, isEncrypted } from '../utils/crypto.js';
+import { config } from '../utils/config.js';
+import { createSqliteProfileModel } from '../db/sqlite/profileModel.js';
 
 export interface IProfile extends Document {
   platform: 'steam' | 'xbox' | 'playstation';
@@ -58,7 +60,7 @@ const ProfileSchema = new Schema<IProfile>(
 ProfileSchema.index({ platform: 1, profileId: 1 }, { unique: true });
 
 // Encrypt sensitive fields before saving
-ProfileSchema.pre('save', function (next) {
+ProfileSchema.pre('save', function () {
   // Check if credentials exist and are being created or modified
   if (this.credentials && (this.isNew || this.isModified('credentials'))) {
     const creds = this.credentials as any;
@@ -74,7 +76,6 @@ ProfileSchema.pre('save', function (next) {
       creds.refreshToken = encrypt(creds.refreshToken);
     }
   }
-  next();
 });
 
 // Method to get decrypted credentials
@@ -119,4 +120,12 @@ ProfileSchema.methods.toJSON = function() {
   return obj;
 };
 
-export const Profile = mongoose.model<IProfile>('Profile', ProfileSchema);
+const MongoProfile = mongoose.model<IProfile>('Profile', ProfileSchema);
+
+/**
+ * The public model keeps the Mongoose surface used throughout the app while
+ * allowing the same calls to run against SQLite for portable builds.
+ */
+export const Profile = config.CPAK_PROFILE_STORAGE === 'sqlite' || config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteProfileModel() as unknown as typeof MongoProfile)
+  : MongoProfile;

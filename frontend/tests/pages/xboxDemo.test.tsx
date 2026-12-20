@@ -39,9 +39,6 @@ describe('Xbox page — demo mode end to end', () => {
       { timeout: 10000 }
     );
 
-    expect(screen.queryByText(/Sync in progress/)).toBeNull();
-    expect(screen.getAllByText('Gamerscore').length).toBeGreaterThan(0);
-
     const xboxGames = demoGames.filter((game) => game.platform === 'xbox');
     const totalGamerscore = xboxGames.reduce(
       (sum, game) => sum + (game.currentGamerscore ?? 0),
@@ -52,13 +49,20 @@ describe('Xbox page — demo mode end to end', () => {
       .reduce((sum, game) => sum + (game.currentGamerscore ?? 0), 0);
     const mythicCount = xboxGames.filter((game) => game.isMythic).length;
 
-    expect(screen.getAllByText(totalGamerscore.toLocaleString()).length).toBeGreaterThan(0);
-    // Xbox 360 only: Racing Legends
-    expect(screen.getAllByText('Xbox 360').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(xbox360Gamerscore.toLocaleString()).length).toBeGreaterThan(0);
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/Sync in progress/)).toBeNull();
+        expect(screen.getAllByText('Gamerscore').length).toBeGreaterThan(0);
+        expect(screen.getAllByText(totalGamerscore.toLocaleString()).length).toBeGreaterThan(0);
+        // Xbox 360 only: Racing Legends
+        expect(screen.getAllByText('Xbox 360').length).toBeGreaterThan(0);
+        expect(screen.getAllByText(xbox360Gamerscore.toLocaleString()).length).toBeGreaterThan(0);
 
-    // The demo includes Mythic-enabled games.
-    const mythicTile = screen.getByTitle(/Mythic achievements earned/);
-    expect(within(mythicTile).getByText(String(mythicCount))).toBeTruthy();
+        // The demo includes Mythic-enabled games.
+        const mythicTile = screen.getByTitle(/Mythic achievements earned/);
+        expect(within(mythicTile).getByText(String(mythicCount))).toBeTruthy();
+      },
+      { timeout: 10000 }
+    );
   });
 });

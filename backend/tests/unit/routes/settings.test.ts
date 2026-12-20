@@ -142,7 +142,6 @@ describe('Settings Route Handlers', () => {
     });
 
     it('reloads scheduler when scheduler setting is updated', async () => {
-      vi.useFakeTimers();
       setSettingMock.mockResolvedValue(undefined);
       const reply = createMockReply();
       await updateSetting({
@@ -150,10 +149,8 @@ describe('Settings Route Handlers', () => {
         body: { value: 'true', category: 'scheduler' },
       } as any, reply);
       expect(reply.body.success).toBe(true);
-      // Scheduler reload is debounced (150ms)
-      vi.advanceTimersByTime(200);
-      expect(reloadMock).toHaveBeenCalled();
-      vi.useRealTimers();
+      // Scheduler reload is debounced (150ms) and lazily imported.
+      await vi.waitFor(() => expect(reloadMock).toHaveBeenCalled(), { timeout: 3000 });
     });
 
     it('returns 500 on error', async () => {

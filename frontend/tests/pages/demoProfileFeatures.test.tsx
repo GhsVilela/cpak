@@ -50,7 +50,7 @@ describe('Demo mode — profile edit page and favorite profile', () => {
     // a plain <a href="/settings/..."> would leave the site on a 404.
     const editLink = screen.getByText('Edit').closest('a');
     expect(editLink?.getAttribute('href')).toBe(
-      '/settings/edit/demo_steam_1?returnTo=%2Fsteam%3FprofileId%3Ddemo_steam_1'
+      '/settings/edit?id=demo_steam_1&returnTo=%2Fsteam%3FprofileId%3Ddemo_steam_1'
     );
   });
 
@@ -120,11 +120,13 @@ describe('Demo mode — profile edit page and favorite profile', () => {
   });
 
   it('loads the profile on the edit page and saves a new display name', async () => {
-    searchParams = new URLSearchParams('returnTo=%2Fsteam%3FprofileId%3Ddemo_steam_1');
-    const { default: EditProfilePage } = await import('../../app/settings/edit/[id]/page');
+    searchParams = new URLSearchParams(
+      'id=demo_steam_1&returnTo=%2Fsteam%3FprofileId%3Ddemo_steam_1'
+    );
+    const { default: EditProfilePage } = await import('../../app/settings/edit/page');
 
     await act(async () => {
-      render(<EditProfilePage params={Promise.resolve({ id: 'demo_steam_1' })} />);
+      render(<EditProfilePage />);
     });
 
     const input = (await screen.findByLabelText('Display Name')) as HTMLInputElement;

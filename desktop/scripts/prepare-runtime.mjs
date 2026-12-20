@@ -1,0 +1,136 @@
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(scriptDir, '..', '..');
+const runtimeDir = path.join(repoRoot, 'desktop', 'runtime');
+
+const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+function run(command, args, cwd, extraEnv = {}) {
+  console.log(`\n> ${command} ${args.join(' ')}  (${cwd})`);
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: 'inherit',
+    env: { ...process.env, ...extraEnv },
+    // Node 22 on Windows can no longer spawn .cmd files without a shell.
+    shell: process.platform === 'win32',
+  });
+
+  if (result.error) {
+    throw result.error;
+  }
+
+  if (result.status !== 0) {
+    throw new Error(`Command failed (${result.status}): ${command} ${args.join(' ')}`);
+  }
+}
+
+function copyIfExists(source, destination) {
+  if (!fs.existsSync(source)) {
+    throw new Error(`Required build output not found: ${source}`);
+  }
+  fs.cpSync(source, destination, { recursive: true });
+}
+
+function ensureBackendBuilt() {
+  const backendDir = path.join(repoRoot, 'backend');
+  if (!fs.existsSync(path.join(backendDir, 'node_modules'))) {
+    run(npmCommand, ['ci', '--no-audit', '--no-fund'], backendDir);
+  }
+  run(npmCommand, ['run', 'build'], backendDir);
+}
+
+function ensureFrontendBuilt() {
+  const frontendDir = path.join(repoRoot, 'frontend');
+  if (!fs.existsSync(path.join(frontendDir, 'node_modules'))) {
+    run(npmCommand, ['ci', '--no-audit', '--no-fund'], frontendDir);
+  }
+  // Always start from a clean Next cache: the desktop build uses a static
+  // export, while Docker builds may have left a standalone build behind.
+  fs.rmSync(path.join(frontendDir, '.next'), { recursive: true, force: true });
+  run(npmCommand, ['run', 'build'], frontendDir, { CPAK_DESKTOP_STATIC: '1' });
+}
+
+function stageBackend() {
+  const backendDir = path.join(repoRoot, 'backend');
+  const destination = path.join(runtimeDir, 'backend');
+
+  fs.mkdirSync(destination, { recursive: true });
+  fs.cpSync(path.join(backendDir, 'dist'), path.join(destination, 'dist'), { recursive: true });
+  fs.copyFileSync(path.join(backendDir, 'package.json'), path.join(destination, 'package.json'));
+  fs.copyFileSync(path.join(backendDir, 'package-lock.json'), path.join(destination, 'package-lock.json'));
+
+  console.log('\nInstalling production backend dependencies...');
+  run(npmCommand, ['ci', '--omit=dev', '--no-audit', '--no-fund'], destination);
+}
+
+function stageFrontend() {
+  const frontendDir = path.join(repoRoot, 'frontend');
+  const staticOut = path.join(frontendDir, 'out');
+  const destination = path.join(runtimeDir, 'frontend');
+
+  if (!fs.existsSync(path.join(staticOut, 'index.html'))) {
+    throw new Error(`Next.js static export not found: ${staticOut}`);
+  }
+
+  fs.mkdirSync(destination, { recursive: true });
+  fs.cpSync(staticOut, destination, { recursive: true });
+}
+
+function verifyRuntime() {
+  const required = [
+    path.join(runtimeDir, 'backend', 'dist', 'api', 'server.js'),
+    fs.existsSync(path.join(runtimeDir, 'frontend', 'index.html'))
+      ? path.join(runtimeDir, 'frontend', 'index.html')
+      : path.join(runtimeDir, 'frontend', 'server.js'),
+  ];
+
+  const missing = required.filter((file) => !fs.existsSync(file));
+  if (missing.length > 0) {
+    throw new Error(`Desktop runtime is incomplete. Missing:\n${missing.map((file) => `  - ${file}`).join('\n')}`);
+  }
+}
+
+function assertHostPlatform() {
+  const lifecycle = process.env.npm_lifecycle_event;
+  const expected = lifecycle === 'dist:win'
+    ? 'win32'
+    : lifecycle === 'dist:linux'
+      ? 'linux'
+      : null;
+
+  if (expected && expected !== process.platform) {
+    throw new Error(
+      `"npm run ${lifecycle}" must run on a ${expected} host. ` +
+      `This machine is ${process.platform}. ` +
+      'Build the Windows .exe on Windows and the Linux packages on Linux so Electron native modules match the target.',
+    );
+  }
+}
+
+async function main() {
+  assertHostPlatform();
+
+  fs.rmSync(runtimeDir, { recursive: true, force: true });
+
+  console.log('Preparing backend...');
+  ensureBackendBuilt();
+  stageBackend();
+
+  console.log('Preparing frontend...');
+  ensureFrontendBuilt();
+  stageFrontend();
+
+  verifyRuntime();
+
+  console.log('\nDesktop runtime ready:');
+  console.log(`  Runtime: ${runtimeDir}`);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

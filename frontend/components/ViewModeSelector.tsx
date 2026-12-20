@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactElement } from 'react';
+import { GridIcon, HeroIcon, ListIcon } from './icons';
 
 export type ViewMode = 'capsule' | 'list' | 'hero';
 
@@ -11,47 +12,25 @@ interface ViewModeSelectorProps {
 
 export default function ViewModeSelector({ viewMode, onViewModeChange }: ViewModeSelectorProps) {
   const modes: { value: ViewMode; label: string; icon: ReactElement }[] = [
-    {
-      value: 'capsule',
-      label: 'Grid',
-      icon: (
-        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-          <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5zM11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM11 13a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-        </svg>
-      ),
-    },
-    {
-      value: 'list',
-      label: 'List',
-      icon: (
-        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-          <path fillRule="evenodd" d="M3 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clipRule="evenodd" />
-        </svg>
-      ),
-    },
-    {
-      value: 'hero',
-      label: 'Hero',
-      icon: (
-        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-          <path fillRule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z" clipRule="evenodd" />
-        </svg>
-      ),
-    },
+    { value: 'capsule', label: 'Grid', icon: <GridIcon className="h-[17px] w-[17px]" /> },
+    { value: 'list', label: 'List', icon: <ListIcon className="h-[17px] w-[17px]" /> },
+    { value: 'hero', label: 'Hero', icon: <HeroIcon className="h-[17px] w-[17px]" /> },
   ];
 
   return (
-    <div className="flex items-center w-full md:w-auto gap-1 bg-[var(--surface)] border border-[var(--border)] rounded-lg p-1">
+    <div className="flex w-full items-center gap-0.5 rounded-xl border border-white/[0.065] bg-white/[0.03] p-1 md:w-auto">
       {modes.map((mode) => (
         <button
           key={mode.value}
+          type="button"
           onClick={() => onViewModeChange(mode.value)}
-          className={`flex-1 md:flex-none flex items-center justify-center md:justify-start gap-1.5 px-3 py-2.5 md:py-1.5 rounded-md text-sm font-medium transition-colors ${
+          className={`flex flex-1 items-center justify-center gap-1.5 rounded-[9px] px-3 py-2 text-xs font-semibold transition-colors md:flex-none md:py-1.5 ${
             viewMode === mode.value
-              ? 'bg-[var(--surface-raised)] text-white shadow-sm'
-              : 'text-gray-400 hover:text-gray-200 hover:bg-[var(--surface-muted)]'
+              ? 'bg-white/[0.1] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+              : 'text-ink-subtle hover:bg-white/[0.04] hover:text-ink'
           }`}
           title={mode.label}
+          aria-label={mode.label}
           aria-pressed={viewMode === mode.value}
         >
           {mode.icon}

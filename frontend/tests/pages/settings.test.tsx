@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { server } from '../mocks/handlers';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 
 const pushMock = vi.fn();
 
@@ -18,6 +18,7 @@ const putMock = vi.fn().mockResolvedValue({});
 const deleteMock = vi.fn().mockResolvedValue(undefined);
 const getAllSettingsMock = vi.fn();
 const updateSettingMock = vi.fn().mockResolvedValue({ message: 'ok' });
+const deleteSettingMock = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('../../services/apiClient', () => ({
   apiClient: {
@@ -27,6 +28,7 @@ vi.mock('../../services/apiClient', () => ({
     delete: (...args: any[]) => deleteMock(...args),
     getAllSettings: (...args: any[]) => getAllSettingsMock(...args),
     updateSetting: (...args: any[]) => updateSettingMock(...args),
+    deleteSetting: (...args: any[]) => deleteSettingMock(...args),
   },
 }));
 
@@ -208,6 +210,48 @@ describe('Settings page — app/settings/page.tsx', () => {
     await waitFor(() => {
       const schedulerHeadings = screen.queryAllByText(/scheduler|automatic.*sync/i);
       expect(schedulerHeadings.length).toBeGreaterThan(0);
+    });
+  });
+
+  it('removes stored Xbox client secret and redirect URI', async () => {
+    deleteSettingMock.mockClear();
+    const { default: SettingsPage } = await import('../../app/settings/page');
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByText('SteamUser')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('button', { name: 'Remove Xbox client secret' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Xbox redirect URI' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove Xbox client secret' }));
+    await waitFor(() => {
+      expect(deleteSettingMock).toHaveBeenCalledWith('xbox_client_secret');
+      expect(screen.queryByRole('button', { name: 'Remove Xbox client secret' })).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Remove Xbox redirect URI' }));
+    await waitFor(() => {
+      expect(deleteSettingMock).toHaveBeenCalledWith('xbox_redirect_uri');
+      expect(screen.queryByRole('button', { name: 'Remove Xbox redirect URI' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('deletes the Xbox redirect URI when its field is cleared and Xbox settings are saved', async () => {
+    deleteSettingMock.mockClear();
+    const { default: SettingsPage } = await import('../../app/settings/page');
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByText('SteamUser')).toBeInTheDocument();
+    });
+
+    const redirectInput = screen.getByPlaceholderText('http://localhost:8000/api/auth/xbox/callback');
+    await user.clear(redirectInput);
+    await user.click(screen.getByRole('button', { name: 'Save Xbox Settings' }));
+    await waitFor(() => {
+      expect(deleteSettingMock).toHaveBeenCalledWith('xbox_redirect_uri');
     });
   });
 

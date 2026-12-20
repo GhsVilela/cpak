@@ -38,11 +38,16 @@ describe('PlayStation page — demo mode end to end', () => {
       { timeout: 10000 }
     );
 
-    expect(screen.queryByText(/Sync in progress/)).toBeNull();
-    expect(screen.getAllByText('Trophies').length).toBeGreaterThan(0);
-    // 108 bronze + 40 silver + 16 gold + 2 platinum
-    expect(screen.getAllByText('166').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Platinum').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Bronze').length).toBeGreaterThan(0);
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/Sync in progress/)).toBeNull();
+        expect(screen.getAllByText('Trophies').length).toBeGreaterThan(0);
+        // 108 bronze + 40 silver + 16 gold + 2 platinum
+        expect(screen.getAllByText('166').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Platinum').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Bronze').length).toBeGreaterThan(0);
+      },
+      { timeout: 10000 }
+    );
   });
 });

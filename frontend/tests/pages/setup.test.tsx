@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import type React from 'react';
 
 const assignMock = vi.fn();
+const openMock = vi.fn();
 
 const mockRouterPush = vi.fn((url: string) => { window.location.href = url; });
 const mockRouterReplace = vi.fn();
@@ -35,6 +36,11 @@ Object.defineProperty(window, 'location', {
   writable: true,
 });
 
+Object.defineProperty(window, 'open', {
+  value: openMock,
+  writable: true,
+});
+
 let SetupPage: React.ComponentType<object>;
 
 beforeAll(async () => {
@@ -45,6 +51,7 @@ beforeAll(async () => {
 describe('Setup page — platform card selector (T008 / T017 / US1 / US4)', () => {
   beforeEach(() => {
     assignMock.mockClear();
+    openMock.mockClear();
     mockApiGet.mockResolvedValue({});
     mockApiPost.mockResolvedValue({ _id: 'p1' });
     window.location.href = '';
@@ -87,8 +94,16 @@ describe('Setup page — platform card selector (T008 / T017 / US1 / US4)', () =
     });
   });
 
-  it('clicking "Sign in with Xbox" calls the auth URL API and redirects', async () => {
-    mockApiGet.mockResolvedValueOnce({ url: 'https://login.live.com/mock-auth-url' });
+  it('clicking "Sign in with Xbox" opens the auth URL externally', async () => {
+    mockApiGet.mockImplementation((path: string) => {
+      if (path.includes('/auth/xbox/url')) {
+        return Promise.resolve({ url: 'https://login.live.com/mock-auth-url', state: 'state-1' });
+      }
+      if (path.includes('/auth/xbox/status')) {
+        return Promise.resolve({ status: 'pending' });
+      }
+      return Promise.resolve({});
+    });
     render(<SetupPage />);
     const xboxCard = screen.queryByRole('button', { name: /^xbox$/i });
     if (!xboxCard) { expect(document.body.firstChild).toBeTruthy(); return; }
@@ -98,10 +113,16 @@ describe('Setup page — platform card selector (T008 / T017 / US1 / US4)', () =
     await waitFor(() => expect(signInBtn).not.toBeDisabled());
     fireEvent.click(signInBtn);
     await waitFor(() => {
-      const lastCallArg = mockApiGet.mock.calls[mockApiGet.mock.calls.length - 1][0] as string;
-      expect(lastCallArg).toContain('/auth/xbox/url');
+      const authCall = mockApiGet.mock.calls.find(([path]) => String(path).includes('/auth/xbox/url'));
+      expect(authCall).toBeTruthy();
     });
-    await waitFor(() => { expect(window.location.href).toBe('https://login.live.com/mock-auth-url'); });
+    await waitFor(() => {
+      expect(openMock).toHaveBeenCalledWith(
+        'https://login.live.com/mock-auth-url',
+        '_blank',
+        'noopener,noreferrer',
+      );
+    });
   });
 
   it('shows error when Xbox OAuth is not configured (400 response)', async () => {
@@ -140,14 +161,23 @@ describe('Setup page — platform card selector (T008 / T017 / US1 / US4)', () =
     });
   });
 
-  it('shows validation error when Steam fields are empty and "Setup Steam Profile" is clicked', async () => {
+  it('keeps "Setup Steam Profile" disabled until Steam ID and API key are filled', () => {
     render(<SetupPage />);
-    const saveBtn = screen.queryByRole('button', { name: /setup steam profile/i });
-    if (!saveBtn) { expect(document.body.firstChild).toBeTruthy(); return; }
-    fireEvent.click(saveBtn);
-    await waitFor(() => {
-      expect(screen.queryByText(/required/i) || screen.queryByText(/error/i)).toBeTruthy();
-    });
+    const saveBtn = screen.getByRole('button', { name: /setup steam profile/i });
+    expect(saveBtn).toBeDisabled();
+
+    const steamIdInput = screen.queryByPlaceholderText(/steam id/i);
+    const apiKeyInput = screen.queryByPlaceholderText(/api key/i);
+    if (!steamIdInput || !apiKeyInput) { expect(document.body.firstChild).toBeTruthy(); return; }
+
+    fireEvent.change(steamIdInput, { target: { value: '76561198012345678' } });
+    expect(saveBtn).toBeDisabled();
+
+    fireEvent.change(apiKeyInput, { target: { value: 'SOME_STEAM_API_KEY' } });
+    expect(saveBtn).toBeEnabled();
+
+    fireEvent.change(steamIdInput, { target: { value: '   ' } });
+    expect(saveBtn).toBeDisabled();
   });
 
   it('Steam form submission with valid data calls profiles API and redirects to /steam', async () => {

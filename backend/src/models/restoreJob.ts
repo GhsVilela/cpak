@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
+import { config } from '../utils/config.js';
+import { createSqliteRestoreJobModel } from '../db/sqlite/restoreJobModel.js';
 
 /**
  * Restore Job Status
@@ -124,4 +126,8 @@ restoreJobSchema.index({ status: 1, createdAt: -1 });
 // Index for cleanup of old restore records
 restoreJobSchema.index({ createdAt: 1 });
 
-export const RestoreJob = mongoose.model<IRestoreJob>('RestoreJob', restoreJobSchema);
+const MongoRestoreJob = mongoose.model<IRestoreJob>('RestoreJob', restoreJobSchema);
+
+export const RestoreJob = config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteRestoreJobModel() as typeof MongoRestoreJob)
+  : MongoRestoreJob;

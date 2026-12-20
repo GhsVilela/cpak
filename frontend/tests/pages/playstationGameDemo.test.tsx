@@ -6,22 +6,9 @@ const testState = vi.hoisted(() => ({ gameId: 'psn_001' }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=demo_psn_1'),
-  usePathname: () => `/playstation/game/${testState.gameId}`,
+  useSearchParams: () => new URLSearchParams(`profileId=demo_psn_1&id=${testState.gameId}`),
+  usePathname: () => '/playstation/game',
 }));
-
-vi.mock('react', async (importOriginal) => {
-  const React = (await importOriginal()) as typeof import('react');
-  return {
-    ...React,
-    use: (promise: Promise<unknown>) => {
-      if (promise instanceof Promise) {
-        return { id: testState.gameId };
-      }
-      return React.use(promise);
-    },
-  };
-});
 
 describe('PlayStation game detail page — demo mode end to end', () => {
   beforeEach(() => {
@@ -38,9 +25,9 @@ describe('PlayStation game detail page — demo mode end to end', () => {
   });
 
   it('shows per-category trophy counts without a Platinum badge', async () => {
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { default: GamePage } = await import('../../app/playstation/game/page');
 
-    render(<GamePage params={Promise.resolve({ id: 'psn_001' })} />);
+    render(<GamePage />);
 
     await waitFor(
       () => {
@@ -72,9 +59,9 @@ describe('PlayStation game detail page — demo mode end to end', () => {
 
   it('auto-expands the only base game group', async () => {
     testState.gameId = 'psn_005';
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { default: GamePage } = await import('../../app/playstation/game/page');
 
-    render(<GamePage params={Promise.resolve({ id: 'psn_005' })} />);
+    render(<GamePage />);
 
     const groupButton = (
       await screen.findByText('Base Game', undefined, { timeout: 10000 })
@@ -87,9 +74,9 @@ describe('PlayStation game detail page — demo mode end to end', () => {
 
   it('renders trophies directly when the game has no groups', async () => {
     testState.gameId = 'psn_006';
-    const { default: GamePage } = await import('../../app/playstation/game/[id]/page');
+    const { default: GamePage } = await import('../../app/playstation/game/page');
 
-    render(<GamePage params={Promise.resolve({ id: 'psn_006' })} />);
+    render(<GamePage />);
 
     expect(
       await screen.findByText('Standalone Saga - Challenge 1', undefined, { timeout: 10000 })

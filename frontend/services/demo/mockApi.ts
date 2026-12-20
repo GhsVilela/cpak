@@ -316,6 +316,28 @@ function handleRequest(url: string, init?: RequestInit): Response | Promise<Resp
   }
 
   // Games
+  if (path === '/api/games/summary' && isGet(init)) {
+    const platform = searchParams.get('platform') ?? '';
+    const profileId = searchParams.get('profileId') ?? '';
+    if (!['steam', 'xbox', 'playstation'].includes(platform)) {
+      return createResponse({ error: 'Invalid platform' }, 400);
+    }
+    if (!profileId) {
+      return createResponse({ error: 'profileId is required' }, 400);
+    }
+    const profile = demoProfiles.find((p) => p._id === profileId);
+    if (!profile) {
+      return createResponse({ error: 'Profile not found' }, 404);
+    }
+    const games = filterGames(searchParams);
+    const pagination = buildPagination(games, games, searchParams);
+    return createResponse({
+      platform,
+      profileId,
+      totalGames: games.length,
+      ...pagination,
+    });
+  }
   if (path === '/api/games' && isGet(init)) {
     const games = filterGames(searchParams);
     const limit = Math.min(
@@ -436,7 +458,7 @@ export function setupMockApi(): void {
   if ((window as any).__DEMO_MOCK_INSTALLED__) return;
 
   const originalFetch = window.fetch;
-  window.fetch = function(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const mockFetch = function(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
     // Intercept API calls. The path is matched on the pathname (minus the
@@ -457,8 +479,16 @@ export function setupMockApi(): void {
       }
     }
 
-    return originalFetch.call(this, input, init);
+    return originalFetch.call(window, input, init);
   };
+
+  // happy-dom installs fetch as a read-only property, so use defineProperty
+  // which works both in browsers and in the test environment.
+  Object.defineProperty(window, 'fetch', {
+    value: mockFetch,
+    writable: true,
+    configurable: true,
+  });
 
   (window as any).__DEMO_MOCK_INSTALLED__ = true;
   console.log('%c🎮 CPAK Demo Mode - Using mocked data (no backend required)', 'color: #4ade80; font-weight: bold; font-size: 14px;');

@@ -453,7 +453,7 @@ export class PlayStationAdapter {
       // Icon: SteamGridDB icon → PlayStation CDN trophyTitleIconUrl fallback
       (async (): Promise<string | undefined> => {
         try {
-          const cached = imageStorage.checkLocalFile('playstation', npCommunicationId, 'game', 'icon');
+          const cached = await imageStorage.checkLocalFileAsync('playstation', npCommunicationId, 'game', 'icon');
           if (cached) return cached;
 
           // 1. SteamGridDB icon (proper game icons)
@@ -492,7 +492,7 @@ export class PlayStationAdapter {
       // Hero: SteamGridDB hero → IGDB artwork → trophyTitleIconUrl fallback
       (async (): Promise<string | undefined> => {
         try {
-          const cached = imageStorage.checkLocalFile('playstation', npCommunicationId, 'game', 'hero');
+          const cached = await imageStorage.checkLocalFileAsync('playstation', npCommunicationId, 'game', 'hero');
           if (cached) return cached;
 
           // 1. SteamGridDB hero images (when configured)

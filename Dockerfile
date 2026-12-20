@@ -3,7 +3,7 @@
 # Target image size: < 500MB
 
 # Build arguments for metadata
-ARG NODE_VERSION=20
+ARG NODE_VERSION=25
 ARG ALPINE_VERSION=3.21
 ARG MONGODB_VERSION=8.0.4-r0
 ARG BUILD_DATE
@@ -129,7 +129,7 @@ LABEL org.opencontainers.image.title="CPAK" \
       org.opencontainers.image.url="https://github.com/ghsvilela/cpak" \
       org.opencontainers.image.source="https://github.com/ghsvilela/cpak" \
       org.opencontainers.image.documentation="https://github.com/ghsvilela/cpak/blob/main/README.md" \
-      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${GIT_SHA}" \

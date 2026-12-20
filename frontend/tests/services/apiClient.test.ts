@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { server, TEST_BASE_URL } from '../mocks/handlers';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 
 // Reset the singleton between tests
 let ApiClient: any;

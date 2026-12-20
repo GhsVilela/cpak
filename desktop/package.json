@@ -1,0 +1,47 @@
+{
+  "name": "cpak-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "author": "ghsvilela",
+  "license": "AGPL-3.0-only",
+  "description": "CPAK portable desktop shell",
+  "homepage": "https://github.com/Ghsvilela/cpak",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ghsvilela/cpak.git"
+  },
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "dist": "npm run build && npm run prepare:runtime && npm run patch:nsis && electron-builder --publish never",
+    "dist:win": "npm run build && npm run prepare:runtime && npm run patch:nsis && electron-builder --win --publish never",
+    "dist:linux": "npm run build && npm run prepare:runtime && electron-builder --linux --publish never",
+    "patch:nsis": "node scripts/patch-nsis-templates.mjs",
+    "start:dev": "electron ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  },
+  "overrides": {
+    "@electron/asar": "^4.3.4",
+    "@electron/universal": "^3.0.6",
+    "electron-winstaller": "^5.4.4",
+    "minimatch": "^11.0.19",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
+    "temp": {
+      "rimraf": "^6.1.5"
+    },
+    "tar": "^8.1.10"
+  }
+}

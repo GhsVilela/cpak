@@ -63,6 +63,11 @@ describe('PlayStation page — app/playstation/page.tsx (T026)', () => {
       if (path.startsWith('/profiles')) {
         return Promise.resolve([mockPSProfile]);
       }
+      if (path.includes('/games/summary')) {
+        return Promise.resolve({
+          trophySummary: { totalBronze: 22, totalSilver: 9, totalGold: 10, totalPlatinum: 1 },
+        });
+      }
       if (path.startsWith('/games') || path.includes('platform=playstation')) {
         return Promise.resolve({
           data: mockPSGames,
@@ -71,7 +76,6 @@ describe('PlayStation page — app/playstation/page.tsx (T026)', () => {
             limit: 100,
             offset: 0,
             hasMore: false,
-            trophySummary: { totalBronze: 22, totalSilver: 9, totalGold: 10, totalPlatinum: 1 },
           },
         });
       }
@@ -220,7 +224,7 @@ describe('PlayStation page — app/playstation/page.tsx (T026)', () => {
     render(<PlayStationPage />);
     // The link only renders once the profile list has loaded.
     const editLink = await screen.findByRole('link', { name: /edit/i });
-    expect(editLink.getAttribute('href')).toContain('/settings/edit/');
+    expect(editLink.getAttribute('href')).toContain('/settings/edit?');
   });
 });
 

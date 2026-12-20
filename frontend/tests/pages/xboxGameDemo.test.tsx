@@ -7,22 +7,9 @@ const testState = vi.hoisted(() => ({ gameId: 'xbox_001' }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
-  useSearchParams: () => new URLSearchParams('profileId=demo_xbox_1'),
-  usePathname: () => `/xbox/game/${testState.gameId}`,
+  useSearchParams: () => new URLSearchParams(`profileId=demo_xbox_1&id=${testState.gameId}`),
+  usePathname: () => '/xbox/game',
 }));
-
-vi.mock('react', async (importOriginal) => {
-  const React = (await importOriginal()) as typeof import('react');
-  return {
-    ...React,
-    use: (promise: Promise<unknown>) => {
-      if (promise instanceof Promise) {
-        return { id: testState.gameId };
-      }
-      return React.use(promise);
-    },
-  };
-});
 
 describe('Xbox game detail page — demo mode end to end', () => {
   beforeEach(() => {
@@ -39,9 +26,9 @@ describe('Xbox game detail page — demo mode end to end', () => {
   });
 
   it('shows base/DLC groups and per-category Gamerscore without a Mythic icon', async () => {
-    const { default: GamePage } = await import('../../app/xbox/game/[id]/page');
+    const { default: GamePage } = await import('../../app/xbox/game/page');
 
-    render(<GamePage params={Promise.resolve({ id: 'xbox_001' })} />);
+    render(<GamePage />);
 
     await waitFor(
       () => {
@@ -86,9 +73,9 @@ describe('Xbox game detail page — demo mode end to end', () => {
 
   it('auto-expands the only base game group', async () => {
     testState.gameId = 'xbox_006';
-    const { default: GamePage } = await import('../../app/xbox/game/[id]/page');
+    const { default: GamePage } = await import('../../app/xbox/game/page');
 
-    render(<GamePage params={Promise.resolve({ id: 'xbox_006' })} />);
+    render(<GamePage />);
 
     const groupButton = (
       await screen.findByText('Base Game', undefined, { timeout: 10000 })

@@ -161,6 +161,24 @@ describe('AdaptiveConcurrencyController', () => {
     vi.spyOn(Date, 'now').mockRestore();
   });
 
+  it('reuses the same limiter queue when adjusting concurrency', async () => {
+    const controller = new AdaptiveConcurrencyController(2, 10, 1);
+    const initialLimiter = (controller as any).limiter;
+    let callCount = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => {
+      callCount++;
+      return callCount % 2 === 1 ? 1000 : 1050; // fast ops trigger scale-up
+    });
+
+    for (let i = 0; i < 12; i++) {
+      await controller.execute(() => Promise.resolve());
+    }
+
+    expect((controller as any).limiter).toBe(initialLimiter);
+    expect(controller.getConcurrency()).toBeGreaterThan(2);
+    vi.spyOn(Date, 'now').mockRestore();
+  });
+
   it('clearQueue() clears pending operations', () => {
     const controller = new AdaptiveConcurrencyController(5, 10);
     controller.clearQueue();

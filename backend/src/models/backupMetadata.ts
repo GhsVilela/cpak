@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { config } from '../utils/config.js';
+import { createSqliteBackupMetadataModel } from '../db/sqlite/backupMetadataModel.js';
 
 export interface IBackupMetadata extends Document {
   type: 'backup' | 'restore';
@@ -65,7 +67,11 @@ const backupMetadataSchema = new Schema<IBackupMetadata>(
 // Index for quick lookups
 backupMetadataSchema.index({ type: 1, status: 1, createdAt: -1 });
 
-export const BackupMetadata = mongoose.model<IBackupMetadata>(
+const MongoBackupMetadata = mongoose.model<IBackupMetadata>(
   'BackupMetadata',
   backupMetadataSchema
 );
+
+export const BackupMetadata = config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteBackupMetadataModel() as typeof MongoBackupMetadata)
+  : MongoBackupMetadata;

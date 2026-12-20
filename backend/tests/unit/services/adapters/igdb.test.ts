@@ -15,6 +15,7 @@ vi.mock('../../../../src/services/configService.js', () => ({
 vi.mock('../../../../src/utils/imageStorage.js', () => ({
   imageStorage: {
     checkLocalFile: checkLocalFileMock,
+    checkLocalFileAsync: checkLocalFileMock,
     downloadAndStore: downloadAndStoreMock,
   },
 }));

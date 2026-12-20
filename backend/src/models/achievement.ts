@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
+import { config } from '../utils/config.js';
+import { createSqliteAchievementModel } from '../db/sqlite/achievementModel.js';
 
 export interface IAchievement extends Document {
   platform: 'steam' | 'xbox' | 'playstation';
@@ -101,4 +103,8 @@ AchievementSchema.index({ profileId: 1, gameId: 1, achievementId: 1 }, { name: '
 // Index for game-level queries
 AchievementSchema.index({ profileId: 1, gameId: 1 }, { name: 'idx_achievements_profile_game' });
 
-export const Achievement = mongoose.model<IAchievement>('Achievement', AchievementSchema);
+const MongoAchievement = mongoose.model<IAchievement>('Achievement', AchievementSchema);
+
+export const Achievement = config.CPAK_STORAGE === 'sqlite'
+  ? (createSqliteAchievementModel() as unknown as typeof MongoAchievement)
+  : MongoAchievement;

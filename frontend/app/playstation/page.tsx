@@ -4,13 +4,22 @@ import { useEffect, useState, Suspense, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '../../services/apiClient';
-import ProfileSelector from '../../components/ProfileSelector';
+import { fetchWithTimeout } from '../../services/fetchWithTimeout';
+import ProfileSelector, { type SelectedProfileSummary } from '../../components/ProfileSelector';
 import GameGrid from '../../components/GameGrid';
 import GameToolbar from '../../components/GameToolbar';
 import { StatsStrip, StatTile } from '../../components/StatsStrip';
 import type { ViewMode } from '../../components/ViewModeSelector';
 import Toast from '../../components/Toast';
 import TrophyIcon from '../../components/TrophyIcon';
+import {
+  InlineError,
+  LibraryHeader,
+  LibraryPagination,
+  NoProfileEmpty,
+  SyncProgressBanner,
+} from '../../components/LibraryChrome';
+import { AlertTriangleIcon, PencilIcon, RefreshIcon } from '../../components/icons';
 
 interface Game {
   _id: string;
@@ -45,6 +54,10 @@ interface GamesResponse {
     hasMore: boolean;
     trophySummary?: TrophySummary;
   };
+}
+
+interface GameSummary {
+  trophySummary?: TrophySummary;
 }
 
 interface SyncStatus {
@@ -119,9 +132,14 @@ function PlayStationPageContent() {
   const [generationFilter, setGenerationFilter] = useState('');
   const [trophySummary, setTrophySummary] = useState<TrophySummary | undefined>(undefined);
   const [baseTrophySummary, setBaseTrophySummary] = useState<TrophySummary | undefined>(undefined);
+  // Profile whose base stats have finished loading, so the last-sync strip
+  // never renders half-populated while base stats are still in flight.
+  const [baseStatsProfileId, setBaseStatsProfileId] = useState<string | null>(null);
+  const baseStatsRequestRef = useRef(0);
   const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>(
     searchParams.get('profileId') || undefined
   );
+  const [currentProfile, setCurrentProfile] = useState<SelectedProfileSummary | null>(null);
   const [selectedProfile, setSelectedProfile] = useState<PSNProfile | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -142,6 +160,8 @@ function PlayStationPageContent() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncPollInterval, setSyncPollInterval] = useState<NodeJS.Timeout | null>(null);
   const lastSyncNotified = useRef<string | null>(null);
+  const syncRequestInFlight = useRef(false);
+  const syncPollRef = useRef<NodeJS.Timeout | null>(null);
 
   // Backup/Restore status (to block edit/sync during backup/restore)
   const [backupRestoreStatus, setBackupRestoreStatus] = useState<BackupRestoreStatus | null>(null);
@@ -179,6 +199,25 @@ function PlayStationPageContent() {
           : false
     );
 
+  // Clear profile-specific summary/status while switching profiles so stale
+  // values cannot flash before the new profile's requests finish.
+  useEffect(() => {
+    setSyncStatus(null);
+    setBaseTrophySummary(undefined);
+    setBaseStatsProfileId(null);
+    lastSyncNotified.current = null;
+  }, [selectedProfileId]);
+
+  // Base stats only depend on the profile and completed syncs, not on the
+  // current page/sort/filter state.
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    void loadBaseTrophySummary(selectedProfileId);
+    return () => {
+      baseStatsRequestRef.current += 1;
+    };
+  }, [selectedProfileId, reloadTrigger]);
+
   useEffect(() => {
     if (selectedProfileId) {
       const savedOnlyCompleted = localStorage.getItem(`playstation_onlyCompleted_${selectedProfileId}`) === 'true';
@@ -200,7 +239,6 @@ function PlayStationPageContent() {
       loadGames({ onlyCompleted: savedOnlyCompleted, onlyPlatinum: savedOnlyPlatinum, showHidden: savedShowHidden });
       loadSyncStatus();
       loadBackupRestoreStatus();
-      loadBaseTrophySummary();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfileId, sortBy, sortOrder, currentPage, itemsPerPage, reloadTrigger, generationFilter, searchQuery]);
@@ -237,14 +275,20 @@ function PlayStationPageContent() {
   // Cleanup polling on unmount
   useEffect(() => {
     return () => {
-      if (syncPollInterval) {
-        clearInterval(syncPollInterval);
+      if (syncPollRef.current) {
+        clearInterval(syncPollRef.current);
+        syncPollRef.current = null;
       }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       if (backupRestorePollInterval) {
         clearInterval(backupRestorePollInterval);
       }
     };
-  }, [syncPollInterval, backupRestorePollInterval]);
+  }, [backupRestorePollInterval]);
 
   // Load backup/restore status to check if operations are in progress
   const loadBackupRestoreStatus = async () => {
@@ -287,25 +331,28 @@ function PlayStationPageContent() {
   };
 
   const handleProfileChange = (profileId: string) => {
-    if (syncPollInterval) {
-      clearInterval(syncPollInterval);
-      setSyncPollInterval(null);
-    }
+    stopSyncPolling();
     setSelectedProfileId(profileId);
     setCurrentPage(1);
     router.push(`/playstation?profileId=${profileId}`, { scroll: false });
   };
 
   // Fetch unfiltered trophy totals (persists regardless of UI filters)
-  const loadBaseTrophySummary = async () => {
-    if (!selectedProfileId) return;
+  const loadBaseTrophySummary = async (profileId = selectedProfileId) => {
+    if (!profileId) return;
+    const requestId = ++baseStatsRequestRef.current;
     try {
-      const res = await apiClient.get<GamesResponse>(
-        `/games?platform=playstation&profileId=${selectedProfileId}&limit=1&offset=0`
+      const res = await apiClient.get<GameSummary>(
+        `/games/summary?platform=playstation&profileId=${profileId}`
       );
-      setBaseTrophySummary(res.pagination.trophySummary);
+      if (requestId !== baseStatsRequestRef.current) return;
+      setBaseTrophySummary(res.trophySummary);
     } catch {
       // ignore
+    } finally {
+      if (requestId === baseStatsRequestRef.current) {
+        setBaseStatsProfileId(profileId);
+      }
     }
   };
 
@@ -320,15 +367,23 @@ function PlayStationPageContent() {
     await loadGames({ page: 1, perPage: newItemsPerPage });
   };
 
+  const stopSyncPolling = () => {
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
+    setSyncPollInterval(null);
+  };
+
   // Load sync status from server
   const loadSyncStatus = async () => {
     if (!selectedProfileId) return null;
     try {
-      const response = await fetch(`/api/sync/status?profileId=${selectedProfileId}`);
+      const response = await fetchWithTimeout(`/api/sync/status?profileId=${selectedProfileId}`, {}, 8000);
       if (response.ok) {
         const data = await response.json();
         setSyncStatus(data);
-        if (data.current && !syncPollInterval) {
+        if (data.current && !syncPollRef.current) {
           startSyncPolling();
         }
         return data;
@@ -340,26 +395,38 @@ function PlayStationPageContent() {
   };
 
   const startSyncPolling = () => {
-    if (syncPollInterval) clearInterval(syncPollInterval);
+    if (syncPollRef.current) {
+      clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
     const interval = setInterval(async () => {
-      const status = await loadSyncStatus();
-      if (!status?.current) {
-        clearInterval(interval);
-        setSyncPollInterval(null);
-        if (status?.lastCompleted?.completedAt) {
-          const completedAt = status.lastCompleted.completedAt;
-          if (completedAt !== lastSyncNotified.current) {
-            if (status.lastCompleted.status === 'success') {
-              showToast('Sync completed successfully!', 'success');
-            } else {
-              showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+      if (syncRequestInFlight.current) return;
+      syncRequestInFlight.current = true;
+      try {
+        const status = await loadSyncStatus();
+        // Ignore transient fetch failures and keep polling.
+        if (status && !status.current) {
+          clearInterval(interval);
+          if (syncPollRef.current === interval) syncPollRef.current = null;
+          setSyncPollInterval(null);
+          if (status.lastCompleted?.completedAt) {
+            const completedAt = status.lastCompleted.completedAt;
+            if (completedAt !== lastSyncNotified.current) {
+              if (status.lastCompleted.status === 'success') {
+                showToast('Sync completed successfully!', 'success');
+              } else {
+                showToast(`Sync failed: ${status.lastCompleted.error || 'Unknown error'}`, 'error');
+              }
+              lastSyncNotified.current = completedAt;
+              setReloadTrigger((prev) => prev + 1);
             }
-            lastSyncNotified.current = completedAt;
-            setReloadTrigger((prev) => prev + 1);
           }
         }
+      } finally {
+        syncRequestInFlight.current = false;
       }
     }, 1000);
+    syncPollRef.current = interval;
     setSyncPollInterval(interval);
   };
 
@@ -382,7 +449,7 @@ function PlayStationPageContent() {
     try {
       await apiClient.delete(`/sync/cancel/${syncStatus.current.operationId}`);
       showToast('Sync cancelled', 'success');
-      if (syncPollInterval) { clearInterval(syncPollInterval); setSyncPollInterval(null); }
+      stopSyncPolling();
       await loadSyncStatus();
     } catch {
       showToast('Failed to cancel sync', 'error');
@@ -426,6 +493,7 @@ function PlayStationPageContent() {
       if (!effectiveShowHidden) params.append('excludeHidden', 'true');
       if (generationFilter) params.append('device', generationFilter);
       if (searchQuery) params.append('search', searchQuery);
+      params.append('includeStats', 'false');
 
       const response = await apiClient.get<GamesResponse>(`/games?${params.toString()}`);
       setGames(response.data);
@@ -438,62 +506,63 @@ function PlayStationPageContent() {
     }
   };
 
+  const actionsLocked = !!syncStatus?.current || !!backupRestoreStatus?.backup?.current || !!backupRestoreStatus?.restore?.current;
+  const syncBlocked = !!backupRestoreStatus?.backup?.current || !!backupRestoreStatus?.restore?.current;
+
   return (
-    <div>
-      {/* Header row */}
-      <div className="mb-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--playstation-accent)] mb-1">PlayStation</p>
-            <h1 className="text-3xl font-bold text-[var(--playstation-accent)]">PlayStation Trophies</h1>
-            <div className="mt-2 h-0.5 w-16 rounded-full bg-gradient-to-r from-[var(--playstation-accent)] to-transparent" />
-          </div>
-          <div className="flex flex-wrap items-center gap-4 md:flex-nowrap">
-            <ProfileSelector
-              platform="playstation"
-              selectedProfileId={selectedProfileId}
-              onSelectProfile={handleProfileChange}
-              onError={handleProfileError}
-              onProfilesLoaded={(count) => setNoProfiles(count === 0)}
-              reloadTrigger={reloadTrigger}
-            />
-            {selectedProfileId && (
-              <div className="flex flex-shrink-0 items-center gap-2">
-                <Link
-                  href={`/settings/edit/${selectedProfileId}?returnTo=${encodeURIComponent(`/playstation?profileId=${selectedProfileId}`)}`}
-                  onClick={(e) => {
-                    if (syncStatus?.current || backupRestoreStatus?.backup?.current || backupRestoreStatus?.restore?.current) {
-                      e.preventDefault();
-                    }
-                  }}
-                  className={`px-4 py-2 rounded font-medium text-sm transition whitespace-nowrap ${syncStatus?.current || backupRestoreStatus?.backup?.current || backupRestoreStatus?.restore?.current ? 'bg-gray-600 text-gray-300 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'}`}
-                  aria-disabled={!!syncStatus?.current || !!backupRestoreStatus?.backup?.current || !!backupRestoreStatus?.restore?.current}
+    <div data-platform="playstation">
+      <LibraryHeader
+        platform="playstation"
+        title="PlayStation Trophies"
+        eyebrow={currentProfile?.profileId}
+        actions={
+          selectedProfileId ? (
+            <>
+              <Link
+                href={`/settings/edit?id=${encodeURIComponent(selectedProfileId)}&returnTo=${encodeURIComponent(`/playstation?profileId=${selectedProfileId}`)}`}
+                onClick={(e) => {
+                  if (actionsLocked) e.preventDefault();
+                }}
+                className="btn btn-secondary"
+                aria-disabled={actionsLocked}
+              >
+                <PencilIcon className="h-4 w-4" />
+                Edit
+              </Link>
+              {!syncStatus?.current && (
+                <button
+                  onClick={triggerSync}
+                  disabled={syncBlocked}
+                  className="btn btn-primary"
+                  title={syncBlocked ? 'Sync disabled during backup/restore operations' : ''}
                 >
-                  Edit
-                </Link>
-                {!syncStatus?.current && (
-                  <button
-                    onClick={triggerSync}
-                    disabled={!!backupRestoreStatus?.backup?.current || !!backupRestoreStatus?.restore?.current}
-                    className="px-4 py-2 bg-[var(--playstation-accent)] hover:opacity-90 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium text-sm transition whitespace-nowrap text-white"
-                    title={backupRestoreStatus?.backup?.current || backupRestoreStatus?.restore?.current ? 'Sync disabled during backup/restore operations' : ''}
-                  >
-                    Sync Now
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+                  <RefreshIcon className="h-4 w-4" />
+                  Sync Now
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        <ProfileSelector
+          platform="playstation"
+          selectedProfileId={selectedProfileId}
+          onSelectProfile={handleProfileChange}
+          onError={handleProfileError}
+          onProfilesLoaded={(count) => setNoProfiles(count === 0)}
+          onSelectedProfileChange={setCurrentProfile}
+          reloadTrigger={reloadTrigger}
+        />
+      </LibraryHeader>
 
         {/* Re-auth banner */}
         {tokenExpired && (
-          <div className="flex items-center gap-4 bg-yellow-900/30 border border-yellow-600 text-yellow-300 px-4 py-3 rounded mb-4">
-            <span>⚠️ Your PlayStation token has expired. Re-add your profile with a fresh NPSSO token to resume syncing.</span>
-            <Link
-              href="/settings?platform=playstation"
-              className="underline font-semibold whitespace-nowrap hover:text-yellow-100"
-            >
+          <div className="notice notice-warning mb-4">
+            <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              Your PlayStation token has expired. Re-add your profile with a fresh NPSSO token to resume syncing.
+            </span>
+            <Link href="/settings?platform=playstation" className="btn btn-secondary btn-sm shrink-0 !text-amber-200">
               Update NPSSO
             </Link>
           </div>
@@ -501,33 +570,15 @@ function PlayStationPageContent() {
 
         {/* Sync Progress Banner */}
         {selectedProfileId && syncStatus?.current && (
-          <div className="mb-4 p-3 bg-blue-900/20 border border-blue-500/30 rounded">
-            <div className="mb-2 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <span className="min-w-0 break-words text-blue-400 font-medium">{syncStatus.current.message}</span>
-              <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
-                <span className="whitespace-nowrap text-blue-400 font-bold">{syncStatus.current.progress}%</span>
-                <button
-                  onClick={cancelSync}
-                  className="text-sm px-3 py-1.5 bg-red-600/20 hover:bg-red-600/40 border border-red-500/50 rounded text-red-400 transition font-medium"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-            <div className="w-full bg-gray-700 rounded-full h-2">
-              <div
-                className="bg-[var(--playstation-accent)] h-2 rounded-full transition-all duration-300"
-                style={{ width: `${syncStatus.current.progress}%` }}
-              />
-            </div>
-            <p className="text-xs text-gray-400 mt-2">
-              Sync in progress. This page will automatically update when complete.
-            </p>
-          </div>
+          <SyncProgressBanner
+            message={syncStatus.current.message}
+            progress={syncStatus.current.progress}
+            onCancel={cancelSync}
+          />
         )}
 
         {/* Trophy summary + last sync info */}
-        {selectedProfileId && !syncStatus?.current && (
+        {selectedProfileId && baseStatsProfileId === selectedProfileId && !syncStatus?.current && (
           <StatsStrip className="mb-4">
             {baseTrophySummary && (baseTrophySummary.totalBronze + baseTrophySummary.totalSilver + baseTrophySummary.totalGold + baseTrophySummary.totalPlatinum) > 0 && (
               <>
@@ -645,91 +696,41 @@ function PlayStationPageContent() {
           onSortOrderChange={(value) => { setSortOrder(value); if (selectedProfileId) localStorage.setItem(`playstation_sortOrder_${selectedProfileId}`, value); }}
         />
       )}
-      </div>
 
-      {error && (
-        <div className="bg-red-900/20 border border-red-500 text-red-400 px-4 py-2 rounded mb-4">
-          {error}
-        </div>
-      )}
+      {error && <InlineError message={error} />}
 
-      {/* Pagination info */}
-      {totalCount > 0 && (
-        <div className="mb-4 flex items-center justify-between flex-wrap gap-4">
-          <p className="text-sm text-gray-400">
-            Showing {((currentPage - 1) * itemsPerPage) + 1}–{Math.min(currentPage * itemsPerPage, totalCount)} of {totalCount} games
-          </p>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <label className="text-sm text-gray-400">Per page:</label>
-              <select
-                value={itemsPerPage}
-                onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
-                className="px-3 py-1 bg-gray-800 border border-gray-700 rounded text-sm focus:outline-none focus:border-[var(--playstation-accent)]"
-              >
-                <option value="50">50</option>
-                <option value="100">100</option>
-                <option value="200">200</option>
-                <option value="500">500</option>
-              </select>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="px-3 py-1 bg-gray-800 border border-gray-700 rounded text-sm hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Previous
-              </button>
-              <span className="text-sm text-gray-400">
-                Page {currentPage} of {Math.ceil(totalCount / itemsPerPage)}
-              </span>
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(Math.ceil(totalCount / itemsPerPage), p + 1))}
-                disabled={currentPage >= Math.ceil(totalCount / itemsPerPage)}
-                className="px-3 py-1 bg-gray-800 border border-gray-700 rounded text-sm hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Game grid / empty state */}
       {!selectedProfileId && noProfiles ? (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-          <div className="w-16 h-16 rounded-full bg-[var(--playstation-accent)]/10 flex items-center justify-center mb-6">
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-8 h-8 text-[var(--playstation-accent)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-            </svg>
-          </div>
-          <h2 className="text-xl font-semibold text-white mb-2">No PlayStation profile yet</h2>
-          <p className="text-gray-400 text-sm mb-6 max-w-sm">
-            Add a PlayStation profile to start tracking your trophies.
-          </p>
-          <Link
-            href="/setup?platform=playstation"
-            className="px-5 py-2.5 bg-[var(--playstation-accent)] hover:opacity-90 text-white rounded-lg font-semibold text-sm transition"
-          >
-            Add PlayStation Profile
-          </Link>
-        </div>
-      ) : (
-        <GameGrid
-          games={games}
-          loading={loading}
-          viewMode={viewMode}
-          emptyMessage={
-            onlyPlatinum
-              ? 'No Platinum PlayStation games yet.'
-              : onlyCompleted
-                ? 'No 100% completed PlayStation games yet.'
-                : 'No PlayStation games found. Try syncing your profile.'
-          }
-          onGamesUpdated={() => setReloadTrigger((r) => r + 1)}
+        <NoProfileEmpty
+          platform="playstation"
+          description="Add a PlayStation profile to start tracking your trophies."
+          href="/setup?platform=playstation"
         />
-      )}
+      ) : selectedProfileId ? (
+        <>
+          <GameGrid
+            games={games}
+            loading={loading}
+            viewMode={viewMode}
+            emptyMessage={
+              onlyPlatinum
+                ? 'No Platinum PlayStation games yet.'
+                : onlyCompleted
+                  ? 'No 100% completed PlayStation games yet.'
+                  : 'No PlayStation games found. Try syncing your profile.'
+            }
+            onGamesUpdated={() => setReloadTrigger((r) => r + 1)}
+          />
+          {!loading && (
+            <LibraryPagination
+              currentPage={currentPage}
+              itemsPerPage={itemsPerPage}
+              totalCount={totalCount}
+              onPageChange={setCurrentPage}
+              onItemsPerPageChange={handleItemsPerPageChange}
+            />
+          )}
+        </>
+      ) : null}
 
       {toast && (
         <Toast
@@ -745,7 +746,7 @@ function PlayStationPageContent() {
 
 export default function PlayStationPage() {
   return (
-    <Suspense fallback={<div className="text-gray-400 py-8">Loading...</div>}>
+    <Suspense fallback={<div className="py-8 text-sm text-ink-muted">Loading...</div>}>
       <PlayStationPageContent />
     </Suspense>
   );

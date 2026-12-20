@@ -78,30 +78,30 @@ export default function BackupProgressModal({
 
   return (
     <div 
-      className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-4 backdrop-blur-sm sm:items-center"
       onClick={(e) => e.target === e.currentTarget && e.preventDefault()}
     >
       <div 
-        className="bg-gray-800 rounded-lg shadow-2xl max-w-lg w-full"
+        className="panel w-full max-w-lg overflow-hidden !rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-700">
-          <h2 className="text-xl font-bold text-white">Download Backup</h2>
+        <div className="border-b border-white/[0.06] px-5 py-4 sm:px-6">
+          <h2 className="section-title text-lg">Download Backup</h2>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div className="space-y-5 p-5 sm:p-6">
           {/* Status Icon */}
           <div className="flex flex-col items-center text-center space-y-3">
-            <svg className="w-16 h-16 text-blue-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-16 h-16 text-page-accent animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
-            <div className="text-lg text-white font-medium">
+            <div className="text-base font-semibold text-ink">
               Downloading backup file...
             </div>
             {currentProgress?.currentStep && (
-              <div className="text-sm text-gray-400">{currentProgress.currentStep}</div>
+              <div className="text-[13px] text-ink-muted">{currentProgress.currentStep}</div>
             )}
           </div>
 
@@ -119,9 +119,9 @@ export default function BackupProgressModal({
           <div className="grid grid-cols-2 gap-4">
             {/* File Size */}
             {progress.total > 0 && (
-              <div className="bg-gray-700/50 rounded-lg p-4">
-                <div className="text-gray-400 text-sm mb-1">File Size</div>
-                <div className="text-xl font-bold text-white">
+              <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-3.5">
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-subtle">File Size</div>
+                <div className="section-title text-lg">
                   {formatFileSize(progress.total)}
                 </div>
               </div>
@@ -129,27 +129,27 @@ export default function BackupProgressModal({
 
             {/* Downloaded */}
             {progress.current > 0 && (
-              <div className="bg-gray-700/50 rounded-lg p-4">
-                <div className="text-gray-400 text-sm mb-1">Downloaded</div>
-                <div className="text-xl font-bold text-white">
+              <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-3.5">
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-subtle">Downloaded</div>
+                <div className="section-title text-lg">
                   {formatFileSize(progress.current)}
                 </div>
               </div>
             )}
 
             {/* Elapsed Time */}
-            <div className="bg-gray-700/50 rounded-lg p-4">
-              <div className="text-gray-400 text-sm mb-1">Elapsed Time</div>
-              <div className="text-xl font-bold text-white font-mono">
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-3.5">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-subtle">Elapsed Time</div>
+              <div className="section-title text-lg font-mono">
                 {formatTime(elapsedTime)}
               </div>
             </div>
 
             {/* Speed */}
             {elapsedTime > 0 && progress.current > 0 && (
-              <div className="bg-gray-700/50 rounded-lg p-4">
-                <div className="text-gray-400 text-sm mb-1">Speed</div>
-                <div className="text-xl font-bold text-white">
+              <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-3.5">
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-subtle">Speed</div>
+                <div className="section-title text-lg">
                   {formatFileSize(progress.current / elapsedTime)}/s
                 </div>
               </div>

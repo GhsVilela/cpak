@@ -37,16 +37,17 @@ export default function TrophyGradeBadge({ grade }: TrophyGradeBadgeProps) {
   return (
     <span
       style={{
-        backgroundColor: bg,
+        backgroundColor: `${bg}99`,
         color: text,
-        border: `1px solid ${border}`,
-        borderRadius: '4px',
-        padding: '1px 6px',
-        fontSize: '0.7rem',
-        fontWeight: 600,
-        letterSpacing: '0.03em',
-        display: 'inline-block',
-        lineHeight: '1.4',
+        border: `1px solid ${border}66`,
+        borderRadius: '999px',
+        padding: '2px 8px',
+        fontSize: '0.68rem',
+        fontWeight: 650,
+        letterSpacing: '0.04em',
+        display: 'inline-flex',
+        alignItems: 'center',
+        lineHeight: '1.35',
       }}
     >
       {label}
