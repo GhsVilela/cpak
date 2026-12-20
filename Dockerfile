@@ -3,7 +3,7 @@
 # Target image size: < 500MB
 
 # Build arguments for metadata
-ARG NODE_VERSION=20
+ARG NODE_VERSION=22
 ARG ALPINE_VERSION=3.21
 ARG MONGODB_VERSION=8.0.4-r0
 ARG BUILD_DATE

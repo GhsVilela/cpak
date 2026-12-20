@@ -279,7 +279,7 @@ volumes:
 ## Architecture
 
 **Unified Container**:
-- **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS (PWA-ready)
+- **Frontend**: Next.js 16, React 19, TypeScript, Tailwind CSS (PWA-ready)
 - **Backend**: Fastify 5, Mongoose (MongoDB) or built-in SQLite repository layer, Zod validation
 - **Database**: MongoDB 8.0 (bundled or external) for Docker; SQLite via `node:sqlite` (with `sql.js` fallback) for desktop
 - **Web Server**: Caddy 2 (reverse proxy, optional self-signed or custom HTTPS)
@@ -291,7 +291,7 @@ volumes:
 - **Android**: Capacitor WebView client connecting to a self-hosted CPAK server; supports CPAK's self-signed HTTPS certificate
 
 **Container Image**:
-- Base: Debian slim (Node.js 20)
+- Base: Debian slim (Node.js 22)
 - Size: ~300 MB (includes MongoDB + all dependencies)
 - Registries: `ghcr.io/ghsvilela/cpak` and `docker.io/ghsvilela/cpak`
 

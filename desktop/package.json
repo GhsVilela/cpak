@@ -25,9 +25,22 @@
     "start:dev": "electron ."
   },
   "devDependencies": {
-    "@types/node": "^22.10.5",
-    "electron": "^45.1.0",
-    "electron-builder": "^26.0.0",
-    "typescript": "^5.7.2"
+    "@types/node": "^22.20.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@electron/asar": "^4.3.4",
+    "@electron/universal": "^3.0.6",
+    "electron-winstaller": "^5.4.4",
+    "minimatch": "^11.0.19",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
+    "temp": {
+      "rimraf": "^6.1.5"
+    },
+    "tar": "^8.1.10"
   }
 }

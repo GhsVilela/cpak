@@ -581,7 +581,6 @@ export async function uploadGameImage(
       return reply.status(404).send({ error: 'Game not found' });
     }
 
-    // @ts-ignore - multipart plugin adds file method to request
     const data = await req.file();
     if (!data) {
       return reply.status(400).send({ error: 'No file provided' });
