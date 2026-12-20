@@ -51,7 +51,6 @@ export async function importTrophyBackup(
         .send({ error: 'Trophy backup import is only available for PlayStation profiles' });
     }
 
-    // @ts-ignore - multipart plugin adds file method to request
     const data = await req.file({ limits: { fileSize: MAX_UPLOAD_BYTES } });
     if (!data) {
       return reply.status(400).send({ error: 'No file uploaded' });

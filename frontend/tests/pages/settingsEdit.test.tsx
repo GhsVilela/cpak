@@ -181,12 +181,13 @@ describe('Settings Edit page — PlayStation profile', () => {
     MockXHR.instances = [];
     mockGet.mockResolvedValue(playstationProfile);
     mockPatch.mockResolvedValue({});
-    (globalThis as any).XMLHttpRequest = MockXHR;
+    vi.stubGlobal('XMLHttpRequest', MockXHR);
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('shows the profile data, token and import backup cards', async () => {

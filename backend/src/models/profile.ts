@@ -60,7 +60,7 @@ const ProfileSchema = new Schema<IProfile>(
 ProfileSchema.index({ platform: 1, profileId: 1 }, { unique: true });
 
 // Encrypt sensitive fields before saving
-ProfileSchema.pre('save', function (next) {
+ProfileSchema.pre('save', function () {
   // Check if credentials exist and are being created or modified
   if (this.credentials && (this.isNew || this.isModified('credentials'))) {
     const creds = this.credentials as any;
@@ -76,7 +76,6 @@ ProfileSchema.pre('save', function (next) {
       creds.refreshToken = encrypt(creds.refreshToken);
     }
   }
-  next();
 });
 
 // Method to get decrypted credentials

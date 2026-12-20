@@ -4,10 +4,10 @@ import { Game } from '../../models/game.js';
 import { Achievement } from '../../models/achievement.js';
 import { getSettingsRepository } from '../../db/settingsRepository.js';
 import { BackupMetadata } from '../../models/backupMetadata.js';
-import { BackupJob } from '../../models/backupJob.js';
+import { BackupJob, type BackupJobStatus } from '../../models/backupJob.js';
 import { RestoreJob } from '../../models/restoreJob.js';
 import { logger } from '../../utils/logger.js';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
@@ -159,9 +159,10 @@ export async function getStatus(
     let currentBackup = null;
     let currentRestore = null;
 
-    // Find active backup job from DB (exclude ready/completed/failed/expired)
+    // Find active backup job from DB (exclude ready/failed/expired)
+    const inactiveBackupStatuses: BackupJobStatus[] = ['ready', 'failed', 'expired'];
     const activeBackupJob = await BackupJob.findOne({
-      status: { $nin: ['ready', 'completed', 'failed', 'expired'] }
+      status: { $nin: inactiveBackupStatuses }
     }).sort({ createdAt: -1 });
 
     if (activeBackupJob) {
@@ -507,7 +508,7 @@ async function createBackupInBackground(jobId: string) {
 
     const backupFilePath = path.join(BACKUP_TEMP_DIR, `${jobId}.zip`);
     const output = createWriteStream(backupFilePath);
-    const archive = archiver('zip', { 
+    const archive = new ZipArchive({
       zlib: { level: 5 } // Slightly faster compression
     });
 
@@ -695,7 +696,7 @@ export async function downloadFullBackup(
     };
 
     // Create zip archive
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
 
     // Set response headers
     reply.raw.writeHead(200, {
@@ -770,7 +771,6 @@ export async function startRestore(
     // full backups include all cached images and can be several gigabytes.
     let data;
     try {
-      // @ts-ignore - multipart plugin adds file method to request
       data = await req.file({ limits: { fileSize: MAX_RESTORE_UPLOAD_BYTES } });
     } catch (uploadError) {
       if (isFileTooLargeError(uploadError)) {
@@ -1422,7 +1422,6 @@ export async function uploadFullBackup(
 
     // Get the uploaded file (full backups include all images and can exceed
     // the global 500 MB multipart limit).
-    // @ts-ignore - multipart plugin adds file method to request
     const data = await req.file({ limits: { fileSize: MAX_RESTORE_UPLOAD_BYTES } });
     
     if (!data) {

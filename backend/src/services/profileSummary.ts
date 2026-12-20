@@ -1,5 +1,6 @@
+import type { QueryFilter } from 'mongoose';
 import { Game } from '../models/game.js';
-import { Achievement } from '../models/achievement.js';
+import { Achievement, type IAchievement } from '../models/achievement.js';
 
 type PlainDocument = Record<string, any>;
 
@@ -483,11 +484,12 @@ export async function getPlayStationPlatinumGameIds(
     return ids;
   }
 
-  const platinumGameIds = await Achievement.distinct('gameId', {
+  const platinumFilter: QueryFilter<IAchievement> = {
     platform: 'playstation',
-    profileId,
-    gameId: { $in: gameIds },
+    profileId: profileId as IAchievement['profileId'],
+    gameId: { $in: gameIds as IAchievement['gameId'][] },
     trophyGrade: 'platinum',
-  });
+  };
+  const platinumGameIds = await Achievement.distinct('gameId', platinumFilter);
   return new Set(platinumGameIds.map((id) => String(id)));
 }

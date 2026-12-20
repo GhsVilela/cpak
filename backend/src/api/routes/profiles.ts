@@ -159,7 +159,7 @@ export async function createProfile(req: FastifyRequest, reply: FastifyReply) {
     reply.status(201).send(profile);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return reply.status(400).send({ error: 'Invalid request body', details: error.errors });
+      return reply.status(400).send({ error: 'Invalid request body', details: error.issues });
     }
     logger.error({ error }, 'Failed to create profile');
     reply.status(500).send({ error: 'Internal server error' });
@@ -234,7 +234,7 @@ export async function updateProfile(req: FastifyRequest<{ Params: { id: string }
     reply.send(profileObj);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return reply.status(400).send({ error: 'Invalid request body', details: error.errors });
+      return reply.status(400).send({ error: 'Invalid request body', details: error.issues });
     }
     logger.error({ error }, 'Failed to update profile');
     reply.status(500).send({ error: 'Internal server error' });
